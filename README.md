@@ -70,7 +70,7 @@ Shortcuts are managed on the Numpad page of the settings window, or by editing `
 
 ## Install
 
-Download `Nonet-0.1.0-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+Download `Nonet-0.1.1-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
