@@ -264,6 +264,7 @@ pub fn close() {
     ACTIVE.store(false, Relaxed);
     TEXT_FOCUS.store(false, Relaxed);
     HOVER.store(-1, Relaxed);
+    crate::panel::close();
     popup::hide();
     if let Some(live) = WHEEL.with(|w| w.borrow_mut().take()) {
         unsafe {
@@ -330,7 +331,11 @@ pub fn activate(cfg: &Config, slice: usize) {
         }
         _ => {
             set_selected(Some(slice));
-            let _ = cfg;
+            // From here the wheel stays open and works by clicking.
+            HOLD_MODE.store(false, Relaxed);
+            if let Some(kind) = crate::panel::Kind::from_slice(slice) {
+                crate::panel::open(kind, cfg);
+            }
         }
     }
 }

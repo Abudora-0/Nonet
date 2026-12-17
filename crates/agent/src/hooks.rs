@@ -4,6 +4,7 @@
 use crate::app;
 use crate::msg::*;
 use crate::numpad::{Act, Key, VK_BACK, VK_ESCAPE, VK_NUMPAD0};
+use crate::panel;
 use crate::trigger::{self, Phase as MPhase};
 use crate::util;
 use crate::wheel;
@@ -12,14 +13,14 @@ use std::sync::atomic::{AtomicBool, AtomicIsize};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-    KEYEVENTF_KEYUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LWIN,
-    VK_MENU, VK_RETURN, VK_RWIN,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, SendInput, ToUnicodeEx, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+    KEYEVENTF_KEYUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEINPUT, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LMENU, VK_LWIN,
+    VK_MENU, VK_NUMLOCK, VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, KillTimer, PostMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
+    CallNextHookEx, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, KillTimer, PostMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
     WindowFromPoint, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE,
+    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
@@ -114,6 +115,11 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
 
     // Keys with the wheel open: Esc closes, numpad digits type a code, Enter runs it.
     if wheel::ACTIVE.load(Relaxed) {
+        if panel::OPEN.load(Relaxed) && app::with(|a| !injected || a.accept_injected).unwrap_or(false) {
+            if let Some(swallow) = panel_key(vk, down, k) {
+                return swallow;
+            }
+        }
         let wheel_key = vk == VK_ESCAPE
             || (!wheel::TEXT_FOCUS.load(Relaxed)
                 && ((VK_NUMPAD0 + 1..=0x69).contains(&vk) || vk == VK_BACK || vk == VK_RETURN.0 as u32));
@@ -121,7 +127,7 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
             let honour = app::with(|a| !injected || a.accept_injected).unwrap_or(false);
             if honour {
                 if down {
-                    post(if vk == VK_ESCAPE { WM_WHEEL_CLOSE } else { WM_WHEEL_KEY }, vk as usize, 0);
+                    post(if vk == VK_ESCAPE { WM_WHEEL_CLOSE } else { WM_WHEEL_KEY }, vk as usize, key_down(VK_CONTROL) as isize);
                 }
                 return true;
             }
@@ -161,6 +167,70 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     }
 }
 
+fn key_down(vk: VIRTUAL_KEY) -> bool {
+    unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 }
+}
+
+/// The character a key press types with the layout of the window in front.
+fn typed_char(vk: u32, scan: u32) -> Option<char> {
+    unsafe {
+        let mut state = [0u8; 256];
+        let altgr = key_down(VK_RMENU) && key_down(VK_CONTROL);
+        if key_down(VK_SHIFT) {
+            state[0x10] = 0x80;
+        }
+        if altgr {
+            state[0x11] = 0x80;
+            state[0x12] = 0x80;
+        }
+        if GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0 {
+            state[0x14] = 1;
+        }
+        if GetKeyState(VK_NUMLOCK.0 as i32) & 1 != 0 {
+            state[0x90] = 1;
+        }
+        let tid = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let layout = GetKeyboardLayout(tid);
+        let mut buf = [0u16; 4];
+        // Flag 4 leaves dead-key state untouched.
+        let n = ToUnicodeEx(vk, scan, &state, &mut buf, 4, Some(layout));
+        if n == 1 {
+            char::from_u32(buf[0] as u32).filter(|c| !c.is_control())
+        } else {
+            None
+        }
+    }
+}
+
+/// Keys while a panel is open. `None` leaves the key to the normal handling.
+fn panel_key(vk: u32, down: bool, k: &KBDLLHOOKSTRUCT) -> Option<bool> {
+    let ctrl = key_down(VK_CONTROL) as isize;
+    if matches!(vk, 0x21..=0x24 | 0x26 | 0x28) {
+        if down {
+            post(WM_PANEL_KEY, vk as usize, ctrl);
+        }
+        return Some(true);
+    }
+    if !panel::TEXT.load(Relaxed) {
+        return None;
+    }
+    if vk == VK_RETURN.0 as u32 || vk == VK_BACK || (vk == 0x56 && ctrl != 0) {
+        if down {
+            post(WM_PANEL_KEY, vk as usize, ctrl);
+        }
+        return Some(true);
+    }
+    let altgr = key_down(VK_RMENU) && ctrl != 0;
+    if (ctrl != 0 && !altgr) || key_down(VK_LMENU) || key_down(VK_LWIN) || key_down(VK_RWIN) {
+        return None;
+    }
+    let ch = typed_char(vk, k.scanCode)?;
+    if down {
+        post(WM_PANEL_CHAR, ch as usize, 0);
+    }
+    Some(true)
+}
+
 fn our_window_at(pt: POINT) -> bool {
     unsafe {
         let h = WindowFromPoint(pt);
@@ -179,6 +249,26 @@ fn on_mouse(msg: u32, m: &MSLLHOOKSTRUCT) -> bool {
         return false;
     }
     let active = wheel::ACTIVE.load(Relaxed);
+    if active && panel::contains(m.pt.x, m.pt.y) {
+        let packed = ((m.pt.x & 0xFFFF) | (m.pt.y << 16)) as isize;
+        match msg {
+            WM_MOUSEMOVE => post(WM_PANEL_HOVER, 0, packed),
+            WM_MOUSEWHEEL => {
+                post(WM_PANEL_SCROLL, (m.mouseData >> 16) as u16 as usize, 0);
+                return true;
+            }
+            WM_LBUTTONDOWN => {
+                SWALLOWED_CLICK.store(true, Relaxed);
+                post(WM_PANEL_CLICK, 0, packed);
+                return true;
+            }
+            WM_RBUTTONDOWN => {
+                SWALLOWED_CLICK.store(true, Relaxed);
+                return true;
+            }
+            _ => {}
+        }
+    }
     match msg {
         WM_MOUSEMOVE => {
             if active {

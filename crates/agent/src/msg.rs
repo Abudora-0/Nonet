@@ -12,6 +12,11 @@ pub const WM_SHOW_SETTINGS: u32 = WM_APP + 9;
 pub const WM_PANEL_DONE: u32 = WM_APP + 10;
 pub const WM_WHEEL_HOVER: u32 = WM_APP + 11; // wparam: slice + 1, 0 for none
 pub const WM_WHEEL_CLICK: u32 = WM_APP + 12; // wparam: slice + 1, 0 for none
+pub const WM_PANEL_HOVER: u32 = WM_APP + 13; // lparam: screen point, packed x | y << 16
+pub const WM_PANEL_CLICK: u32 = WM_APP + 14; // lparam: screen point, packed
+pub const WM_PANEL_SCROLL: u32 = WM_APP + 15; // wparam: wheel delta as i16
+pub const WM_PANEL_CHAR: u32 = WM_APP + 16; // wparam: character
+pub const WM_PANEL_KEY: u32 = WM_APP + 17; // wparam: vk, lparam: 1 when Ctrl is held
 
 pub const TIMER_NUMPAD_HOLD: usize = 1;
 pub const TIMER_MIDDLE_HOLD: usize = 2;

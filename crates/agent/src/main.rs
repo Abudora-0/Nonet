@@ -2,6 +2,7 @@
 
 mod app;
 mod autostart;
+mod clipboard;
 mod gfx;
 mod hooks;
 mod hotkey;
@@ -9,7 +10,9 @@ mod icons;
 mod launch;
 mod msg;
 mod numpad;
+mod panel;
 mod popup;
+mod search;
 mod tray;
 mod trigger;
 mod util;
@@ -46,6 +49,7 @@ fn main() {
             return;
         }
 
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
         let inst = GetModuleHandleW(None).unwrap_or_default();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() };
         RegisterClassW(&wc);
@@ -96,6 +100,7 @@ fn preview(args: &[String]) {
         "popup" => popup::preview(&out, &code, dark, scale, false),
         "message" => popup::preview(&out, &code, dark, scale, true),
         "wheel" => wheel::preview(&out, hover, dark, scale),
+        "search" | "clipboard" => panel::preview(&out, what, dark, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -138,6 +143,7 @@ fn apply_config(hwnd: HWND) {
         a.numpad.hold_ms = cfg.numpad.hold_ms;
         a.middle.instant = cfg.wheel.middle_instant;
     });
+    clipboard::apply(hwnd, cfg.clipboard.enabled);
     autostart::apply(cfg.general.start_with_windows);
     tray::update(hwnd, paused);
     hooks::set_mouse_hook(cfg.wheel.middle_enabled || wheel::is_open());
@@ -303,12 +309,46 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             } else if !code.is_empty() {
                 close_wheel();
                 run_code(&code);
+            } else if vk == 0x0D && panel::is_open() {
+                panel::on_key(vk, lp.0 != 0);
             }
             LRESULT(0)
         }
         WM_WHEEL_CLOSE => {
             close_wheel();
             LRESULT(0)
+        }
+        WM_PANEL_HOVER => {
+            panel::on_hover((lp.0 & 0xFFFF) as i16 as i32, (lp.0 >> 16) as i16 as i32);
+            LRESULT(0)
+        }
+        WM_PANEL_CLICK => {
+            panel::on_click((lp.0 & 0xFFFF) as i16 as i32, (lp.0 >> 16) as i16 as i32);
+            LRESULT(0)
+        }
+        WM_PANEL_SCROLL => {
+            panel::on_scroll(wp.0 as i16 as i32);
+            LRESULT(0)
+        }
+        WM_PANEL_CHAR => {
+            if let Some(c) = char::from_u32(wp.0 as u32) {
+                panel::on_char(c);
+            }
+            LRESULT(0)
+        }
+        WM_PANEL_KEY => {
+            panel::on_key(wp.0 as u32, lp.0 != 0);
+            LRESULT(0)
+        }
+        WM_CLIPBOARDUPDATE => {
+            if let Some(cfg) = app::with(|a| a.cfg.clone()) {
+                clipboard::on_update(hwnd, &cfg);
+            }
+            LRESULT(0)
+        }
+        WM_COPYDATA => {
+            let cds = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+            LRESULT(search::on_reply(cds) as isize)
         }
         WM_HOTKEY => {
             if wheel::is_open() {
