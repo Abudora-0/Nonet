@@ -1,0 +1,240 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    App,
+    File,
+    Folder,
+    Url,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::App => "App",
+            Kind::File => "File",
+            Kind::Folder => "Folder",
+            Kind::Url => "Website",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub kind: Kind,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub args: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pinned {
+    pub name: String,
+    pub target: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct General {
+    pub start_with_windows: bool,
+    pub disable_in_fullscreen: bool,
+    pub first_run_done: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Numpad {
+    pub enabled: bool,
+    /// 0 released before this many ms types a normal 0.
+    pub hold_ms: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wheel {
+    pub middle_enabled: bool,
+    pub middle_hold_ms: u32,
+    /// Open at once on middle press instead of waiting for the hold time.
+    pub middle_instant: bool,
+    pub hotkey_enabled: bool,
+    pub hotkey: String,
+    pub excluded_apps: Vec<String>,
+    /// Opened by hold: releasing over a slice selects it.
+    pub hold_release_selects: bool,
+    /// Opened by hotkey: a click selects.
+    pub hotkey_click_selects: bool,
+    /// Codes typed with the wheel open run on "release" of the middle button, or only on "enter".
+    pub codes_run_on: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clipboard {
+    pub enabled: bool,
+    pub max_items: usize,
+    pub max_image_mb: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    pub everything_path: String,
+    pub recent_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shelf {
+    pub keep_between_runs: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    /// "system", "light" or "dark"
+    pub theme: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Config {
+    pub general: General,
+    pub numpad: Numpad,
+    pub wheel: Wheel,
+    pub clipboard: Clipboard,
+    pub search: Search,
+    pub shelf: Shelf,
+    pub appearance: Appearance,
+    #[serde(rename = "pinned")]
+    pub pinned: Vec<Pinned>,
+    #[serde(rename = "shortcut")]
+    pub shortcuts: Vec<Shortcut>,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self { start_with_windows: true, disable_in_fullscreen: true, first_run_done: false }
+    }
+}
+impl Default for Numpad {
+    fn default() -> Self {
+        Self { enabled: true, hold_ms: 150 }
+    }
+}
+impl Default for Wheel {
+    fn default() -> Self {
+        Self {
+            middle_enabled: true,
+            middle_hold_ms: 200,
+            middle_instant: false,
+            hotkey_enabled: true,
+            hotkey: "Alt+`".into(),
+            excluded_apps: Vec::new(),
+            hold_release_selects: true,
+            hotkey_click_selects: true,
+            codes_run_on: "release".into(),
+        }
+    }
+}
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self { enabled: true, max_items: 25, max_image_mb: 8 }
+    }
+}
+impl Default for Search {
+    fn default() -> Self {
+        Self { everything_path: String::new(), recent_count: 8 }
+    }
+}
+impl Default for Shelf {
+    fn default() -> Self {
+        Self { keep_between_runs: false }
+    }
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self { theme: "system".into() }
+    }
+}
+
+impl Config {
+    pub fn load_from(path: &Path) -> Config {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => Config::default(),
+        }
+    }
+
+    pub fn load() -> Config {
+        Self::load_from(&crate::paths::config_file())
+    }
+
+    /// Bad input never takes the agent down: fall back to defaults.
+    pub fn parse(text: &str) -> Config {
+        let mut cfg: Config = toml::from_str(text).unwrap_or_default();
+        cfg.shortcuts.retain(|s| crate::codes::is_valid(&s.code));
+        cfg.numpad.hold_ms = cfg.numpad.hold_ms.clamp(50, 600);
+        cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
+        cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
+        cfg
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string_pretty(self).unwrap_or_default()
+    }
+
+    pub fn save_to(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        // Write then rename so the agent never reads a half written file.
+        let tmp = path.with_extension("toml.tmp");
+        fs::write(&tmp, self.to_toml())?;
+        fs::rename(&tmp, path)
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        self.save_to(&crate::paths::config_file())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip() {
+        let mut c = Config::default();
+        c.shortcuts.push(Shortcut {
+            code: "12".into(),
+            name: "Gmail".into(),
+            kind: Kind::Url,
+            target: "https://mail.google.com".into(),
+            args: String::new(),
+        });
+        let back = Config::parse(&c.to_toml());
+        assert_eq!(back.shortcuts, c.shortcuts);
+        assert_eq!(back.numpad.hold_ms, 150);
+    }
+
+    #[test]
+    fn garbage_gives_defaults() {
+        let c = Config::parse("this is = not [valid");
+        assert!(c.shortcuts.is_empty());
+        assert!(c.numpad.enabled);
+    }
+
+    #[test]
+    fn invalid_codes_dropped() {
+        let c = Config::parse("[[shortcut]]\ncode='0'\nname='x'\ntarget='y'\n[[shortcut]]\ncode='5'\nname='x'\ntarget='y'");
+        assert_eq!(c.shortcuts.len(), 1);
+    }
+}

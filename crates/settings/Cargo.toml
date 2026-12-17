@@ -1,0 +1,12 @@
+[package]
+name = "nonet-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nonet-settings"
+path = "src/main.rs"
+
+[dependencies]
+nonet-core = { path = "../core" }

@@ -1,0 +1,8 @@
+//! Shared pieces of Nonet: config file, launch codes and theme tokens.
+
+pub mod codes;
+pub mod config;
+pub mod paths;
+pub mod theme;
+
+pub use config::{Config, Kind, Shortcut};
