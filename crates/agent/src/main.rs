@@ -19,6 +19,7 @@ mod shelf;
 mod switch;
 mod tray;
 mod trigger;
+mod uninstall;
 mod util;
 mod wheel;
 
@@ -42,6 +43,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--preview") {
         return preview(&args[2..]);
+    }
+    if args.get(1).map(String::as_str) == Some("--uninstall") {
+        return uninstall::run(args.iter().any(|a| a == "--silent"));
     }
     unsafe {
         let _mutex = CreateMutexW(None, true, w!("Local\\NonetAgent"));
@@ -76,8 +80,9 @@ fn main() {
             shelf::load(&cfg);
         }
         tray::add(hwnd, false);
+        first_run();
         std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(250));
+            std::thread::sleep(std::time::Duration::from_millis(1500));
             gfx::prewarm();
             util::trim_memory();
         });
@@ -164,6 +169,21 @@ fn apply_config(hwnd: HWND) {
             }
         }
     }
+}
+
+/// The first launch opens the settings once, on General, where the touchpad tip lives.
+fn first_run() {
+    if std::env::var_os("NONET_NO_AUTOSTART").is_some() {
+        return;
+    }
+    let Some(mut cfg) = app::with(|a| a.cfg.clone()) else { return };
+    if cfg.general.first_run_done {
+        return;
+    }
+    cfg.general.first_run_done = true;
+    let _ = cfg.save();
+    app::with(|a| a.cfg = cfg);
+    open_settings("general");
 }
 
 fn open_settings(page: &str) {

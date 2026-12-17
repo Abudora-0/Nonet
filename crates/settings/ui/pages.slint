@@ -1,0 +1,425 @@
+import { Theme } from "theme.slint";
+import { Icon, NSwitch, QuietButton, PrimaryButton, LinkButton, IconButton, Field, SettingRow, Tile } from "widgets.slint";
+
+export struct PinRow {
+    name: string,
+    target: string,
+    letter: string,
+    tint: color,
+}
+
+// Everything the simple pages show and change. Rust fills it in and reacts to the callbacks.
+export global Settings {
+    in-out property <bool> start-with-windows;
+    in-out property <bool> disable-in-fullscreen;
+    in-out property <bool> middle-enabled;
+    in-out property <bool> middle-instant;
+    in-out property <bool> hotkey-enabled;
+    in-out property <bool> hold-release-selects;
+    in-out property <bool> clipboard-enabled;
+    in-out property <bool> shelf-keep;
+    in property <int> middle-hold-ms;
+    in property <int> max-items;
+    in property <int> max-image-mb;
+    in property <int> recent-count;
+    in property <int> codes-run-on;
+    in property <int> theme-choice;
+    in property <string> hotkey;
+    in property <string> everything-status;
+    in property <bool> everything-ok;
+    in property <string> version;
+    in property <[string]> excluded;
+    in property <[PinRow]> pinned;
+    in-out property <bool> recording;
+    in-out property <string> new-excluded;
+
+    callback set-bool(string, bool);
+    callback set-int(string, int);
+    callback act(string);
+    callback add-excluded(string);
+    callback remove-excluded(int);
+    callback remove-pinned(int);
+    callback hotkey-key(string, bool, bool, bool, bool);
+}
+
+// A scrolling area with a thin scrollbar drawn in the app colors.
+component NScroll inherits Rectangle {
+    clip: true;
+    flick := Flickable {
+        width: parent.width - 10px;
+        height: parent.height;
+        @children
+    }
+    Rectangle {
+        visible: flick.content-height > root.height;
+        x: root.width - 6px;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.secondary.with-alpha(0.45);
+        height: max(28px, root.height * root.height / max(flick.content-height, 1px));
+        y: (root.height - self.height) * (-flick.content-y) / max(flick.content-height - root.height, 1px);
+    }
+}
+
+component PageTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    spacing: 6px;
+    padding-bottom: 16px;
+    Text { text: root.title; font-size: 28px; font-weight: 600; color: Theme.text; }
+    Text { text: root.sub; font-size: 14px; color: Theme.secondary; wrap: word-wrap; }
+}
+
+component Section inherits Text {
+    font-size: 13px;
+    font-weight: 600;
+    color: Theme.secondary;
+}
+
+component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 34px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.field;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for o[i] in root.options: Rectangle {
+            border-radius: 3px;
+            min-width: 76px;
+            background: i == root.current ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.hover : transparent;
+            Text {
+                text: o;
+                font-size: 13px;
+                font-weight: i == root.current ? 600 : 400;
+                color: i == root.current ? Theme.accent : Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+}
+
+component Stepper inherits Rectangle {
+    in property <int> value;
+    in property <int> lo;
+    in property <int> hi;
+    in property <int> step: 1;
+    in property <string> unit;
+    callback changed(int);
+    height: 34px;
+    width: 148px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.field;
+    HorizontalLayout {
+        padding: 1px;
+        IconButton {
+            d: "M6 12h12";
+            clicked => { root.changed(max(root.lo, root.value - root.step)); }
+        }
+        Text {
+            text: root.value + root.unit;
+            font-size: 14px;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        IconButton {
+            d: "M12 6v12M6 12h12";
+            clicked => { root.changed(min(root.hi, root.value + root.step)); }
+        }
+    }
+}
+
+component Note inherits Rectangle {
+    in property <string> text;
+    background: Theme.accent.with-alpha(0.08);
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.25);
+    height: t.preferred-height + 24px;
+    t := Text {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        text: root.text;
+        font-size: 13px;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+}
+
+export component GeneralPage inherits VerticalLayout {
+    PageTitle { title: "General"; sub: "How Nonet starts and when it stays out of the way."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            Section { text: "Startup"; }
+            SettingRow {
+                title: "Start with Windows";
+                help: "Nonet runs quietly in the tray from the moment you sign in.";
+                NSwitch { checked <=> Settings.start-with-windows; toggled(v) => { Settings.set-bool("start_with_windows", v); } }
+            }
+            SettingRow {
+                title: "Turn off in full-screen apps and games";
+                help: "The wheel and numpad codes stay silent while something is full screen.";
+                NSwitch { checked <=> Settings.disable-in-fullscreen; toggled(v) => { Settings.set-bool("disable_in_fullscreen", v); } }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Touchpad"; }
+            Note {
+                text: "To open the wheel with a three-finger tap: open Windows Settings, go to Bluetooth & devices, then Touchpad, then Advanced gestures. Set Three-finger tap to Custom shortcut and press Alt + ` (the hotkey below).";
+            }
+            HorizontalLayout {
+                alignment: start;
+                QuietButton { width: 220px; text: "Open touchpad settings"; clicked => { Settings.act("open-touchpad"); } }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Data"; }
+            SettingRow {
+                title: "Nonet folder";
+                help: "Your settings, notes and the shelf live here. Nothing is sent anywhere.";
+                QuietButton { width: 150px; text: "Open folder"; clicked => { Settings.act("open-data"); } }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "About"; }
+            Text {
+                text: "Nonet " + Settings.version + ". Free and open source. This window is built with Slint, used under its royalty-free license.";
+                font-size: 13px;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component WheelPage inherits VerticalLayout {
+    key-scope := FocusScope {
+        key-pressed(e) => {
+            if Settings.recording {
+                Settings.hotkey-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            PageTitle { title: "Wheel"; sub: "Two ways to open it, and how it behaves once it is open."; }
+            NScroll {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 8px;
+                    padding-right: 4px;
+                    alignment: start;
+                    Section { text: "Middle mouse button"; }
+                    SettingRow {
+                        title: "Hold the middle button to open";
+                        help: "A quick middle click still works as usual.";
+                        NSwitch { checked <=> Settings.middle-enabled; toggled(v) => { Settings.set-bool("middle_enabled", v); } }
+                    }
+                    SettingRow {
+                        title: "Hold time";
+                        help: "How long to hold before the wheel opens.";
+                        Stepper { value: Settings.middle-hold-ms; lo: 100; hi: 600; step: 50; unit: " ms"; changed(v) => { Settings.set-int("middle_hold_ms", v); } }
+                    }
+                    SettingRow {
+                        title: "Open instantly";
+                        help: "Skip the hold time. A plain middle click then opens the wheel too.";
+                        NSwitch { checked <=> Settings.middle-instant; toggled(v) => { Settings.set-bool("middle_instant", v); } }
+                    }
+                    SettingRow {
+                        title: "Release over a slice to choose it";
+                        help: "With the button held, letting go over a slice picks that slice.";
+                        NSwitch { checked <=> Settings.hold-release-selects; toggled(v) => { Settings.set-bool("hold_release_selects", v); } }
+                    }
+                    Rectangle { height: 8px; }
+                    Section { text: "Hotkey"; }
+                    SettingRow {
+                        title: "Open with a hotkey";
+                        help: "Opens the wheel at the pointer. Click a slice to choose it.";
+                        NSwitch { checked <=> Settings.hotkey-enabled; toggled(v) => { Settings.set-bool("hotkey_enabled", v); } }
+                    }
+                    SettingRow {
+                        title: "Hotkey";
+                        help: Settings.recording ? "Press the new combination. Esc cancels." : "Needs Alt, Ctrl, Shift or Win with a key, or a function key.";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 150px;
+                                height: 34px;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: Settings.recording ? Theme.accent : Theme.border;
+                                background: Theme.field;
+                                Text {
+                                    text: Settings.recording ? "Press keys..." : Settings.hotkey;
+                                    font-size: 14px;
+                                    color: Settings.recording ? Theme.secondary : Theme.text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            QuietButton {
+                                width: 90px;
+                                text: Settings.recording ? "Cancel" : "Change";
+                                clicked => {
+                                    Settings.recording = !Settings.recording;
+                                    if Settings.recording { key-scope.focus(); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    Section { text: "Typing a code on the wheel"; }
+                    SettingRow {
+                        title: "Run the code";
+                        help: "Type digits on the numpad with the wheel open, then run them.";
+                        Segmented {
+                            options: ["On release", "On Enter"];
+                            current: Settings.codes-run-on;
+                            picked(i) => { Settings.set-int("codes_run_on", i); }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    Section { text: "Apps slice"; }
+                    for p[i] in Settings.pinned: SettingRow {
+                        title: p.name;
+                        help: p.target;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Tile { letter: p.letter; tint: p.tint; size: 28px; y: 0px; }
+                            IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-pinned(i); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        QuietButton { width: 160px; text: "Pin an app"; clicked => { Settings.act("add-pinned"); } }
+                    }
+                    Rectangle { height: 8px; }
+                    Section { text: "Do not open in these apps"; }
+                    for e[i] in Settings.excluded: SettingRow {
+                        title: e;
+                        IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-excluded(i); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            text <=> Settings.new-excluded;
+                            placeholder: "Program name, for example game.exe";
+                            accepted => { Settings.add-excluded(Settings.new-excluded); }
+                        }
+                        QuietButton { width: 80px; text: "Add"; clicked => { Settings.add-excluded(Settings.new-excluded); } }
+                        QuietButton { width: 110px; text: "Pick app"; clicked => { Settings.act("pick-excluded"); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ClipboardPage inherits VerticalLayout {
+    PageTitle { title: "Clipboard"; sub: "The last things you copied, kept in memory only."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            SettingRow {
+                title: "Keep clipboard history";
+                help: "History is cleared when Nonet exits. Content that password managers mark private is never kept.";
+                NSwitch { checked <=> Settings.clipboard-enabled; toggled(v) => { Settings.set-bool("clipboard_enabled", v); } }
+            }
+            SettingRow {
+                title: "Items to keep";
+                help: "Older items drop off the end.";
+                Stepper { value: Settings.max-items; lo: 5; hi: 100; step: 5; changed(v) => { Settings.set-int("max_items", v); } }
+            }
+            SettingRow {
+                title: "Largest image to keep";
+                help: "Bigger images are skipped so memory stays small.";
+                Stepper { value: Settings.max-image-mb; lo: 1; hi: 32; step: 1; unit: " MB"; changed(v) => { Settings.set-int("max_image_mb", v); } }
+            }
+        }
+    }
+}
+
+export component SearchPage inherits VerticalLayout {
+    PageTitle { title: "Search"; sub: "Find files from the wheel."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            SettingRow {
+                title: "Everything";
+                help: "Nonet uses voidtools Everything for instant file search. It talks to Everything while it is running.";
+                Text {
+                    text: Settings.everything-status;
+                    font-size: 13px;
+                    color: Settings.everything-ok ? Theme.ok : Theme.secondary;
+                    vertical-alignment: center;
+                }
+            }
+            SettingRow {
+                title: "Recent files shown";
+                help: "Listed before you type anything.";
+                Stepper { value: Settings.recent-count; lo: 3; hi: 20; step: 1; changed(v) => { Settings.set-int("recent_count", v); } }
+            }
+            Note { text: "Without Everything, Nonet still lists your recent files and filters them as you type."; }
+        }
+    }
+}
+
+export component ShelfPage inherits VerticalLayout {
+    PageTitle { title: "Shelf"; sub: "A temporary holding area for files you are moving around."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            SettingRow {
+                title: "Keep the shelf between runs";
+                help: "Off by default. The shelf only remembers where files are, it never copies them.";
+                NSwitch { checked <=> Settings.shelf-keep; toggled(v) => { Settings.set-bool("shelf_keep", v); } }
+            }
+            Note { text: "Drag files onto the Shelf slice, even in the middle of a drag: hold the middle button to open the wheel, then let go over Shelf. Drag a row out of the panel to drop the file somewhere else."; }
+        }
+    }
+}
+
+export component AppearancePage inherits VerticalLayout {
+    PageTitle { title: "Appearance"; sub: "Nonet follows Windows unless you choose otherwise."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            SettingRow {
+                title: "Theme";
+                help: "Applies to the wheel, the pop-ups and this window.";
+                Segmented {
+                    options: ["System", "Light", "Dark"];
+                    current: Settings.theme-choice;
+                    picked(i) => { Settings.set-int("theme", i); }
+                }
+            }
+        }
+    }
+}

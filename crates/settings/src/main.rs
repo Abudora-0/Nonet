@@ -7,8 +7,9 @@ use std::rc::Rc;
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    FindWindowW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
 };
 
 slint::include_modules!();
@@ -139,6 +140,7 @@ fn rebuild(ui: &AppWindow, st: &St) {
             index: i as i32,
         });
     }
+    sync_pages(ui, &st.cfg);
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
     ui.set_subtitle(
         format!("Hold 0, type a code, release. {} of {} codes used.", st.cfg.shortcuts.len(), codes::TOTAL_CODES).into(),
@@ -180,6 +182,112 @@ fn rebuild(ui: &AppWindow, st: &St) {
     ui.set_status(status.into());
     ui.set_tone(tone);
     ui.set_can_save(codes::is_valid(&st.code) && owner.is_none() && !st.target.trim().is_empty());
+}
+
+fn everything_running() -> bool {
+    unsafe {
+        FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None).is_ok()
+            || FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"), None).is_ok()
+    }
+}
+
+fn set_everything_status(ui: &AppWindow) {
+    let g = ui.global::<Settings>();
+    let ok = everything_running();
+    g.set_everything_ok(ok);
+    g.set_everything_status(if ok { "Running" } else { "Not running. Recent files only." }.into());
+}
+
+fn theme_index(name: &str) -> i32 {
+    match name {
+        "light" => 1,
+        "dark" => 2,
+        _ => 0,
+    }
+}
+
+/// Pushes the config into the shared Settings global used by the simple pages.
+fn sync_pages(ui: &AppWindow, cfg: &Config) {
+    let g = ui.global::<Settings>();
+    g.set_start_with_windows(cfg.general.start_with_windows);
+    g.set_disable_in_fullscreen(cfg.general.disable_in_fullscreen);
+    g.set_middle_enabled(cfg.wheel.middle_enabled);
+    g.set_middle_instant(cfg.wheel.middle_instant);
+    g.set_hotkey_enabled(cfg.wheel.hotkey_enabled);
+    g.set_hold_release_selects(cfg.wheel.hold_release_selects);
+    g.set_clipboard_enabled(cfg.clipboard.enabled);
+    g.set_shelf_keep(cfg.shelf.keep_between_runs);
+    g.set_middle_hold_ms(cfg.wheel.middle_hold_ms as i32);
+    g.set_max_items(cfg.clipboard.max_items as i32);
+    g.set_max_image_mb(cfg.clipboard.max_image_mb as i32);
+    g.set_recent_count(cfg.search.recent_count as i32);
+    g.set_codes_run_on(if cfg.wheel.codes_run_on == "enter" { 1 } else { 0 });
+    g.set_theme_choice(theme_index(&cfg.appearance.theme));
+    g.set_hotkey(cfg.wheel.hotkey.clone().into());
+    g.set_version(env!("CARGO_PKG_VERSION").into());
+    let ex: Vec<SharedString> = cfg.wheel.excluded_apps.iter().map(|e| e.as_str().into()).collect();
+    g.set_excluded(ModelRc::new(VecModel::from(ex)));
+    let pins: Vec<PinRow> = cfg
+        .pinned
+        .iter()
+        .map(|p| PinRow {
+            name: p.name.clone().into(),
+            target: p.target.clone().into(),
+            letter: theme::tile_letter(&p.name).into(),
+            tint: color_of(theme::tile_color(&p.name)),
+        })
+        .collect();
+    g.set_pinned(ModelRc::new(VecModel::from(pins)));
+}
+
+/// Turns a Slint key press into a hotkey string such as "Alt+`", or None if it is not a usable key.
+fn hotkey_from(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<String> {
+    let c = text.chars().next()?;
+    let key = match c {
+        '\u{f704}'..='\u{f70f}' => format!("F{}", c as u32 - 0xf704 + 1),
+        ' ' => "Space".to_string(),
+        c if c.is_ascii_alphanumeric() => c.to_ascii_uppercase().to_string(),
+        c if "`-=[];',./\\".contains(c) => c.to_string(),
+        _ => return None,
+    };
+    let is_fn = key.starts_with('F') && key.len() > 1;
+    if !(ctrl || alt || win || is_fn) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if ctrl {
+        parts.push("Ctrl");
+    }
+    if alt {
+        parts.push("Alt");
+    }
+    if shift {
+        parts.push("Shift");
+    }
+    if win {
+        parts.push("Win");
+    }
+    parts.push(&key);
+    Some(parts.join("+"))
+}
+
+fn shell_open(target: &str) {
+    let t = nonet_core_wide(target);
+    unsafe {
+        ShellExecuteW(None, w!("open"), windows::core::PCWSTR(t.as_ptr()), None, None, SW_SHOWNORMAL);
+    }
+}
+
+fn nonet_core_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn pick_program(title: &str) -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter("Programs and shortcuts", &["exe", "lnk", "bat", "cmd"])
+        .set_directory(start_menu_dir())
+        .pick_file()
 }
 
 fn start_menu_dir() -> std::path::PathBuf {
@@ -363,6 +471,165 @@ fn main() {
         }
     });
 
+    set_everything_status(&ui);
+    let status_timer = slint::Timer::default();
+    {
+        let weak = ui.as_weak();
+        status_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
+            if let Some(ui) = weak.upgrade() {
+                set_everything_status(&ui);
+            }
+        });
+    }
+
+    let g = ui.global::<Settings>();
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_set_bool(move |key, v| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                match key.as_str() {
+                    "start_with_windows" => s.cfg.general.start_with_windows = v,
+                    "disable_in_fullscreen" => s.cfg.general.disable_in_fullscreen = v,
+                    "middle_enabled" => s.cfg.wheel.middle_enabled = v,
+                    "middle_instant" => s.cfg.wheel.middle_instant = v,
+                    "hotkey_enabled" => s.cfg.wheel.hotkey_enabled = v,
+                    "hold_release_selects" => s.cfg.wheel.hold_release_selects = v,
+                    "clipboard_enabled" => s.cfg.clipboard.enabled = v,
+                    "shelf_keep" => s.cfg.shelf.keep_between_runs = v,
+                    _ => {}
+                }
+                persist(&s);
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_set_int(move |key, v| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                match key.as_str() {
+                    "middle_hold_ms" => s.cfg.wheel.middle_hold_ms = v.clamp(80, 1000) as u32,
+                    "max_items" => s.cfg.clipboard.max_items = v.clamp(1, 100) as usize,
+                    "max_image_mb" => s.cfg.clipboard.max_image_mb = v.clamp(1, 64) as usize,
+                    "recent_count" => s.cfg.search.recent_count = v.clamp(1, 20) as usize,
+                    "codes_run_on" => s.cfg.wheel.codes_run_on = if v == 1 { "enter" } else { "release" }.into(),
+                    "theme" => {
+                        s.cfg.appearance.theme = ["system", "light", "dark"][v.clamp(0, 2) as usize].into();
+                        ui.global::<Theme>().set_mode(v.clamp(0, 2));
+                    }
+                    _ => {}
+                }
+                persist(&s);
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_act(move |what| {
+            let ui = weak.unwrap();
+            match what.as_str() {
+                "open-touchpad" => shell_open("ms-settings:devices-touchpad"),
+                "open-data" => {
+                    if let Some(dir) = nonet_core::paths::config_file().parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                        shell_open(&dir.to_string_lossy());
+                    }
+                }
+                "add-pinned" => {
+                    if let Some(p) = pick_program("Pin an app") {
+                        let name = default_name(Kind::App, &p.to_string_lossy());
+                        let mut s = st.borrow_mut();
+                        s.cfg.pinned.push(nonet_core::Pinned { name, target: p.to_string_lossy().to_string() });
+                        persist(&s);
+                    }
+                }
+                "pick-excluded" => {
+                    if let Some(p) = pick_program("Choose a program to exclude") {
+                        if let Some(n) = p.file_name() {
+                            let mut s = st.borrow_mut();
+                            let n = n.to_string_lossy().to_string();
+                            if !s.cfg.wheel.excluded_apps.iter().any(|e| e.eq_ignore_ascii_case(&n)) {
+                                s.cfg.wheel.excluded_apps.push(n);
+                                persist(&s);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_add_excluded(move |name| {
+            let ui = weak.unwrap();
+            let n = name.trim().to_string();
+            if !n.is_empty() {
+                let mut s = st.borrow_mut();
+                if !s.cfg.wheel.excluded_apps.iter().any(|e| e.eq_ignore_ascii_case(&n)) {
+                    s.cfg.wheel.excluded_apps.push(n);
+                    persist(&s);
+                }
+            }
+            ui.global::<Settings>().set_new_excluded(SharedString::new());
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_remove_excluded(move |i| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                if (i as usize) < s.cfg.wheel.excluded_apps.len() {
+                    s.cfg.wheel.excluded_apps.remove(i as usize);
+                    persist(&s);
+                }
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_remove_pinned(move |i| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                if (i as usize) < s.cfg.pinned.len() {
+                    s.cfg.pinned.remove(i as usize);
+                    persist(&s);
+                }
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_hotkey_key(move |text, ctrl, alt, shift, win| {
+            let ui = weak.unwrap();
+            let g = ui.global::<Settings>();
+            if text.starts_with('\u{1b}') {
+                g.set_recording(false);
+                return;
+            }
+            if let Some(h) = hotkey_from(&text, ctrl, alt, shift, win) {
+                {
+                    let mut s = st.borrow_mut();
+                    s.cfg.wheel.hotkey = h;
+                    persist(&s);
+                }
+                g.set_recording(false);
+                rebuild(&ui, &st.borrow());
+            }
+        });
+    }
+
     if let Some(path) = screenshot {
         let weak = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
@@ -383,4 +650,25 @@ fn main() {
     }
 
     ui.run().expect("run");
+    drop(status_timer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hotkey_from;
+
+    #[test]
+    fn builds_hotkey_strings() {
+        assert_eq!(hotkey_from("`", false, true, false, false).as_deref(), Some("Alt+`"));
+        assert_eq!(hotkey_from("k", true, false, true, false).as_deref(), Some("Ctrl+Shift+K"));
+        assert_eq!(hotkey_from("\u{f706}", false, false, false, false).as_deref(), Some("F3"));
+        assert_eq!(hotkey_from(" ", false, false, false, true).as_deref(), Some("Win+Space"));
+    }
+
+    #[test]
+    fn rejects_bare_and_modifier_only_keys() {
+        assert_eq!(hotkey_from("a", false, false, false, false), None);
+        assert_eq!(hotkey_from("a", false, false, true, false), None);
+        assert_eq!(hotkey_from("\u{12}", false, true, false, false), None);
+    }
 }

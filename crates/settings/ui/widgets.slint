@@ -254,13 +254,12 @@ export component Card inherits Rectangle {
 export component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> help;
-    min-height: 56px;
-    height: max(56px, lay.preferred-height + 20px);
+    height: root.help == "" ? 52px : 64px;
     background: Theme.card;
     border-radius: 6px;
     border-width: 1px;
     border-color: Theme.border;
-    lay := HorizontalLayout {
+    HorizontalLayout {
         padding: 12px;
         padding-left: 16px;
         padding-right: 16px;
@@ -284,6 +283,9 @@ export component SettingRow inherits Rectangle {
                 wrap: word-wrap;
             }
         }
-        @children
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
     }
 }

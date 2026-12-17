@@ -22,11 +22,7 @@ pub const IMAGE: &[&str] = &[
     "M8 9.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z",
     "M4 17l5-4 4 3 3-2 4 3",
 ];
-pub const EDIT: &[&str] = &["M5 19l1-4L16 5l3 3L9 18z"];
-pub const TRASH: &[&str] = &["M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"];
 pub const CLOSE: &[&str] = &["M6 6l12 12M18 6L6 18"];
-pub const PLUS: &[&str] = &["M12 5v14M5 12h14"];
-pub const GLOBE: &[&str] = &["M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", "M3 12h18", "M12 3c3 3 3 15 0 18", "M12 3c-3 3-3 15 0 18"];
 
 pub const PLAY_PAUSE: &[&str] = &["M5 5l8 7-8 7z", "M16 5v14M20 5v14"];
 pub const NEXT: &[&str] = &["M6 5l9 7-9 7z", "M18 5v14"];
@@ -36,7 +32,5 @@ pub const VOL_UP: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16.5 9.5a3.5 3.5 0 0 1 0 
 pub const VOL_MUTE: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16 9l5 6M21 9l-5 6"];
 pub const MIC: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"];
 pub const MIC_OFF: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4", "M4 4l16 16"];
-pub const ENTER: &[&str] = &["M19 6v6H6", "M10 8l-4 4 4 4"];
-pub const CHECK: &[&str] = &["M5 12l5 5 9-10"];
 
 pub const WHEEL: [&[&str]; 8] = [SEARCH, SWITCH, CLIPBOARD, SCREENSHOT, APPS, MEDIA, SHELF, NOTE];

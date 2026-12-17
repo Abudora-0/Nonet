@@ -1,8 +1,9 @@
 import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 import { NumpadPage, RowData } from "numpad.slint";
+import { GeneralPage, WheelPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, Settings, PinRow } from "pages.slint";
 export { RowData }
-export { Theme }
+export { Theme, Settings, PinRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -32,16 +33,6 @@ component NavItem inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-    }
-}
-
-component Placeholder inherits Rectangle {
-    in property <string> title;
-    VerticalLayout {
-        alignment: start;
-        spacing: 6px;
-        Text { text: root.title; font-size: 28px; font-weight: 600; color: Theme.text; }
-        Text { text: "This page is coming in a later step."; font-size: 14px; color: Theme.secondary; }
     }
 }
 
@@ -141,12 +132,12 @@ export component AppWindow inherits Window {
                     save => { root.save(); }
                     cancel-edit => { root.cancel-edit(); }
                 }
-                if root.page == 0: Placeholder { title: "General"; }
-                if root.page == 1: Placeholder { title: "Wheel"; }
-                if root.page == 3: Placeholder { title: "Clipboard"; }
-                if root.page == 4: Placeholder { title: "Search"; }
-                if root.page == 5: Placeholder { title: "Shelf"; }
-                if root.page == 6: Placeholder { title: "Appearance"; }
+                if root.page == 0: GeneralPage { }
+                if root.page == 1: WheelPage { }
+                if root.page == 3: ClipboardPage { }
+                if root.page == 4: SearchPage { }
+                if root.page == 5: ShelfPage { }
+                if root.page == 6: AppearancePage { }
             }
         }
     }

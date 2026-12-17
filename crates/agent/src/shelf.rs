@@ -75,11 +75,6 @@ pub fn remove(idx: usize) {
     crate::panel::refresh_open();
 }
 
-pub fn clear() {
-    ITEMS.with(|i| i.borrow_mut().clear());
-    save(keep());
-}
-
 pub fn item(idx: usize) -> Option<String> {
     ITEMS.with(|i| i.borrow().get(idx).cloned())
 }

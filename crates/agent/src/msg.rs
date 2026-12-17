@@ -9,7 +9,6 @@ pub const WM_WHEEL_RELEASE: u32 = WM_APP + 6;
 pub const WM_WHEEL_CLOSE: u32 = WM_APP + 7;
 pub const WM_WHEEL_KEY: u32 = WM_APP + 8; // wparam: vk
 pub const WM_SHOW_SETTINGS: u32 = WM_APP + 9;
-pub const WM_PANEL_DONE: u32 = WM_APP + 10;
 pub const WM_WHEEL_HOVER: u32 = WM_APP + 11; // wparam: slice + 1, 0 for none
 pub const WM_WHEEL_CLICK: u32 = WM_APP + 12; // wparam: slice + 1, 0 for none
 pub const WM_PANEL_HOVER: u32 = WM_APP + 13; // lparam: screen point, packed x | y << 16

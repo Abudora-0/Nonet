@@ -3,10 +3,27 @@ name = "nonet-setup"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Per-user installer for Nonet"
+build = "build.rs"
 
 [[bin]]
 name = "nonet-setup"
 path = "src/main.rs"
 
 [dependencies]
-nonet-core = { path = "../core" }
+miniz_oxide = "0.8"
+
+[dependencies.windows]
+version = "0.101"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+miniz_oxide = "0.8"
+embed-resource = "3"

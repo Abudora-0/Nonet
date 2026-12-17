@@ -285,10 +285,6 @@ pub fn hide() {
     });
 }
 
-pub fn is_open() -> bool {
-    POPUP.with(|p| p.borrow().is_some())
-}
-
 /// Sample data that matches the approved design, for `--preview`.
 pub fn sample_shortcuts() -> Vec<Shortcut> {
     use nonet_core::Kind;

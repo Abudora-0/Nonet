@@ -12,5 +12,5 @@ $ws = [math]::Round($p.WorkingSet64 / 1MB, 1); $priv = [math]::Round($p.PrivateM
 $cpuPct = [math]::Round(($cpu1 - $cpu0) / ($Seconds * 1000 * [Environment]::ProcessorCount) * 100, 3)
 "Working set: $ws MB, private: $priv MB, idle CPU: $cpuPct % over $Seconds s, threads: $($p.Threads.Count)"
 Stop-Process -Id $p.Id -Force
-$size = (Get-ChildItem $Dir -Filter "nonet*.exe" | Measure-Object Length -Sum).Sum
+$size = (@("nonet.exe", "nonet-settings.exe") | ForEach-Object { Get-Item (Join-Path $Dir $_) } | Measure-Object Length -Sum).Sum
 "Installed exe size: $([math]::Round($size / 1MB, 2)) MB"
