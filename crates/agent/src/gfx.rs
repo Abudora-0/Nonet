@@ -1,0 +1,653 @@
+//! Thin Direct2D / DirectWrite layer. One `Gfx` is created when a pop-up appears and dropped
+//! when it goes away, so an idle agent holds none of this memory.
+
+use nonet_core::theme::{self, Palette, Rgba};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use windows::core::{w, Interface, Result, PCWSTR};
+use windows::Foundation::Numerics::{Matrix3x2, Vector2};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
+
+pub type Rect = (f32, f32, f32, f32); // x, y, w, h
+
+pub struct Gfx {
+    pub d2d: ID2D1Factory,
+    pub dw: IDWriteFactory,
+    pub pal: Palette,
+    pub scale: f32,
+    family: Vec<u16>,
+    geo: RefCell<HashMap<String, ID2D1PathGeometry>>,
+}
+
+pub fn system_is_dark() -> bool {
+    use windows::Win32::System::Registry::*;
+    unsafe {
+        let mut v: u32 = 1;
+        let mut len = 4u32;
+        let r = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut len),
+        );
+        r.is_ok() && v == 0
+    }
+}
+
+pub fn col(c: Rgba) -> D2D1_COLOR_F {
+    let (r, g, b) = c.rgb();
+    D2D1_COLOR_F { r, g, b, a: c.1 }
+}
+
+pub fn with_alpha(c: Rgba, a: f32) -> Rgba {
+    Rgba(c.0, a)
+}
+
+fn pt(x: f32, y: f32) -> Vector2 {
+    Vector2 { x, y }
+}
+
+fn rc(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
+    D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+impl Gfx {
+    pub fn new(dark: bool, scale: f32) -> Result<Gfx> {
+        unsafe {
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let mut family = "Segoe UI Variable Text".encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+            let mut coll = None;
+            dw.GetSystemFontCollection(&mut coll, false)?;
+            if let Some(c) = coll {
+                let (mut idx, mut exists) = (0u32, windows::core::BOOL(0));
+                let _ = c.FindFamilyName(PCWSTR(family.as_ptr()), &mut idx, &mut exists);
+                if !exists.as_bool() {
+                    family = "Segoe UI".encode_utf16().chain(Some(0)).collect();
+                }
+            }
+            Ok(Gfx { d2d, dw, pal: theme::palette(dark), scale, family, geo: RefCell::new(HashMap::new()) })
+        }
+    }
+
+    pub fn path(&self, d: &str, filled: bool) -> Result<ID2D1PathGeometry> {
+        let key = format!("{}{}", filled as u8, d);
+        if let Some(g) = self.geo.borrow().get(&key) {
+            return Ok(g.clone());
+        }
+        let g = unsafe { self.d2d.CreatePathGeometry()? };
+        unsafe {
+            let sink = g.Open()?;
+            build_path(&sink, d, filled);
+            sink.Close()?;
+        }
+        self.geo.borrow_mut().insert(key, g.clone());
+        Ok(g)
+    }
+
+    fn format(&self, size: f32, weight: i32) -> Result<IDWriteTextFormat> {
+        unsafe {
+            self.dw.CreateTextFormat(
+                PCWSTR(self.family.as_ptr()),
+                None,
+                DWRITE_FONT_WEIGHT(weight),
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("en-us"),
+            )
+        }
+    }
+
+    pub fn text_width(&self, s: &str, size: f32, weight: i32) -> f32 {
+        let w16: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            let Ok(fmt) = self.format(size, weight) else { return 0.0 };
+            let Ok(layout) = self.dw.CreateTextLayout(&w16, &fmt, 10000.0, 100.0) else { return 0.0 };
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = layout.GetMetrics(&mut m);
+            m.widthIncludingTrailingWhitespace
+        }
+    }
+}
+
+/// Parses the SVG path subset we use (M L H V A C Z, absolute and relative) into a sink.
+fn build_path(sink: &ID2D1GeometrySink, d: &str, filled: bool) {
+    let b = d.as_bytes();
+    let mut i = 0;
+    let (mut x, mut y, mut sx, mut sy) = (0f32, 0f32, 0f32, 0f32);
+    let mut open = false;
+    let mut cmd = b'M';
+    let begin = if filled { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW };
+
+    fn skip(b: &[u8], i: &mut usize) {
+        while *i < b.len() && (b[*i] == b' ' || b[*i] == b',') {
+            *i += 1;
+        }
+    }
+    fn num(b: &[u8], i: &mut usize) -> f32 {
+        skip(b, i);
+        let s = *i;
+        if *i < b.len() && (b[*i] == b'-' || b[*i] == b'+') {
+            *i += 1;
+        }
+        let mut dot = false;
+        while *i < b.len() {
+            let c = b[*i];
+            if c.is_ascii_digit() {
+                *i += 1;
+            } else if c == b'.' && !dot {
+                dot = true;
+                *i += 1;
+            } else {
+                break;
+            }
+        }
+        std::str::from_utf8(&b[s..*i]).ok().and_then(|t| t.parse().ok()).unwrap_or(0.0)
+    }
+    fn flag(b: &[u8], i: &mut usize) -> bool {
+        skip(b, i);
+        let v = *i < b.len() && b[*i] == b'1';
+        *i += 1;
+        v
+    }
+
+    unsafe {
+        loop {
+            skip(b, &mut i);
+            if i >= b.len() {
+                break;
+            }
+            if b[i].is_ascii_alphabetic() {
+                cmd = b[i];
+                i += 1;
+            }
+            let rel = cmd.is_ascii_lowercase();
+            match cmd.to_ascii_uppercase() {
+                b'M' => {
+                    let (nx, ny) = (num(b, &mut i), num(b, &mut i));
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    (x, y) = if rel { (x + nx, y + ny) } else { (nx, ny) };
+                    (sx, sy) = (x, y);
+                    sink.BeginFigure(pt(x, y), begin);
+                    open = true;
+                    cmd = if rel { b'l' } else { b'L' };
+                }
+                b'L' => {
+                    let (nx, ny) = (num(b, &mut i), num(b, &mut i));
+                    (x, y) = if rel { (x + nx, y + ny) } else { (nx, ny) };
+                    sink.AddLine(pt(x, y));
+                }
+                b'H' => {
+                    let nx = num(b, &mut i);
+                    x = if rel { x + nx } else { nx };
+                    sink.AddLine(pt(x, y));
+                }
+                b'V' => {
+                    let ny = num(b, &mut i);
+                    y = if rel { y + ny } else { ny };
+                    sink.AddLine(pt(x, y));
+                }
+                b'C' => {
+                    let mut p = [0f32; 6];
+                    for v in p.iter_mut() {
+                        *v = num(b, &mut i);
+                    }
+                    if rel {
+                        for k in 0..3 {
+                            p[k * 2] += x;
+                            p[k * 2 + 1] += y;
+                        }
+                    }
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(p[0], p[1]), point2: pt(p[2], p[3]), point3: pt(p[4], p[5]) });
+                    (x, y) = (p[4], p[5]);
+                }
+                b'A' => {
+                    let (rx, ry, rot) = (num(b, &mut i), num(b, &mut i), num(b, &mut i));
+                    let large = flag(b, &mut i);
+                    let sweep = flag(b, &mut i);
+                    let (nx, ny) = (num(b, &mut i), num(b, &mut i));
+                    let (ex, ey) = if rel { (x + nx, y + ny) } else { (nx, ny) };
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: pt(ex, ey),
+                        size: D2D_SIZE_F { width: rx, height: ry },
+                        rotationAngle: rot,
+                        sweepDirection: if sweep { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                        arcSize: if large { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+                    });
+                    (x, y) = (ex, ey);
+                }
+                b'Z' => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                    (x, y) = (sx, sy);
+                }
+                _ => {
+                    i += 1;
+                }
+            }
+        }
+        if open {
+            sink.EndFigure(if filled { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+pub struct Canvas<'a> {
+    pub g: &'a Gfx,
+    pub rt: ID2D1RenderTarget,
+    brush: ID2D1SolidColorBrush,
+}
+
+impl<'a> Canvas<'a> {
+    pub fn new(g: &'a Gfx, rt: ID2D1RenderTarget) -> Result<Canvas<'a>> {
+        unsafe {
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let brush = rt.CreateSolidColorBrush(&col(Rgba::solid(0)), None)?;
+            Ok(Canvas { g, rt, brush })
+        }
+    }
+
+    fn set(&self, c: Rgba) -> &ID2D1SolidColorBrush {
+        unsafe { self.brush.SetColor(&col(c)) };
+        &self.brush
+    }
+
+    pub fn clear(&self) {
+        unsafe { self.rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })) };
+    }
+
+    pub fn fill_rrect(&self, (x, y, w, h): Rect, r: f32, c: Rgba) {
+        unsafe {
+            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rc(x, y, w, h), radiusX: r, radiusY: r }, self.set(c));
+        }
+    }
+
+    /// 1px style border drawn inside the rectangle.
+    pub fn stroke_rrect(&self, (x, y, w, h): Rect, r: f32, c: Rgba, width: f32) {
+        let o = width / 2.0;
+        unsafe {
+            self.rt.DrawRoundedRectangle(
+                &D2D1_ROUNDED_RECT { rect: rc(x + o, y + o, w - width, h - width), radiusX: (r - o).max(0.0), radiusY: (r - o).max(0.0) },
+                self.set(c),
+                width,
+                None,
+            );
+        }
+    }
+
+    pub fn fill_circle(&self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        unsafe {
+            self.rt.FillEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: r, radiusY: r }, self.set(c));
+        }
+    }
+
+    pub fn stroke_circle(&self, cx: f32, cy: f32, r: f32, c: Rgba, width: f32) {
+        unsafe {
+            self.rt.DrawEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: r - width / 2.0, radiusY: r - width / 2.0 }, self.set(c), width, None);
+        }
+    }
+
+    pub fn fill_rect(&self, (x, y, w, h): Rect, c: Rgba) {
+        unsafe { self.rt.FillRectangle(&rc(x, y, w, h), self.set(c)) };
+    }
+
+    pub fn line(&self, x1: f32, y1: f32, x2: f32, y2: f32, c: Rgba, width: f32) {
+        unsafe { self.rt.DrawLine(pt(x1, y1), pt(x2, y2), self.set(c), width, None) };
+    }
+
+    /// Soft drop shadow like CSS `box-shadow: 0 12px 32px rgba(0,0,0,.20)`, kept outside the shape.
+    pub fn shadow(&self, shape: Shadow, dy: f32, blur: f32, alpha: f32) {
+        const STEPS: i32 = 14;
+        unsafe {
+            let outer = match self.shape_geometry(&shape, 0.0, 0.0) {
+                Some(g) => g,
+                None => return,
+            };
+            // Mask: everything except the shape itself.
+            let Ok(big) = self.g.d2d.CreateRectangleGeometry(&rc(-2000.0, -2000.0, 6000.0, 6000.0)) else { return };
+            let geos: [Option<ID2D1Geometry>; 2] = [big.cast().ok(), outer.cast().ok()];
+            let Ok(group) = self.g.d2d.CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &geos) else { return };
+            let Ok(layer) = self.rt.CreateLayer(None) else { return };
+            let params = D2D1_LAYER_PARAMETERS {
+                contentBounds: D2D_RECT_F { left: -1.0e7, top: -1.0e7, right: 1.0e7, bottom: 1.0e7 },
+                geometricMask: std::mem::ManuallyDrop::new(group.cast::<ID2D1Geometry>().ok()),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: std::mem::ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS_NONE,
+            };
+            self.rt.PushLayer(&params, &layer);
+            let per = 1.0 - (1.0 - alpha).powf(1.0 / STEPS as f32 * 1.6);
+            for k in 0..STEPS {
+                let e = blur * (0.5 - k as f32 / STEPS as f32) * 1.6;
+                if let Some(g) = self.shape_geometry(&shape, e, dy) {
+                    self.rt.FillGeometry(&g, self.set(Rgba(0x000000, per)), None);
+                }
+            }
+            self.rt.PopLayer();
+            std::mem::drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
+        }
+    }
+
+    unsafe fn shape_geometry(&self, s: &Shadow, expand: f32, dy: f32) -> Option<ID2D1Geometry> {
+        match *s {
+            Shadow::RRect((x, y, w, h), r) => {
+                let g = self
+                    .g
+                    .d2d
+                    .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
+                        rect: rc(x - expand, y - expand + dy, w + 2.0 * expand, h + 2.0 * expand),
+                        radiusX: (r + expand).max(0.0),
+                        radiusY: (r + expand).max(0.0),
+                    })
+                    .ok()?;
+                g.cast().ok()
+            }
+            Shadow::Circle(cx, cy, r) => {
+                let g = self
+                    .g
+                    .d2d
+                    .CreateEllipseGeometry(&D2D1_ELLIPSE { point: pt(cx, cy + dy), radiusX: (r + expand).max(0.0), radiusY: (r + expand).max(0.0) })
+                    .ok()?;
+                g.cast().ok()
+            }
+        }
+    }
+
+    /// Clips following drawing to a rounded rectangle. Pair with `pop_clip`.
+    pub fn push_clip_rrect(&self, (x, y, w, h): Rect, r: f32) -> Option<ID2D1Layer> {
+        unsafe {
+            let g = self
+                .g
+                .d2d
+                .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: rc(x, y, w, h), radiusX: r, radiusY: r })
+                .ok()?;
+            let layer = self.rt.CreateLayer(None).ok()?;
+            let params = D2D1_LAYER_PARAMETERS {
+                contentBounds: D2D_RECT_F { left: -1.0e7, top: -1.0e7, right: 1.0e7, bottom: 1.0e7 },
+                geometricMask: std::mem::ManuallyDrop::new(g.cast::<ID2D1Geometry>().ok()),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: std::mem::ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS_NONE,
+            };
+            self.rt.PushLayer(&params, &layer);
+            std::mem::drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
+            Some(layer)
+        }
+    }
+
+    pub fn pop_clip(&self) {
+        unsafe { self.rt.PopLayer() };
+    }
+
+    pub fn text(&self, s: &str, (x, y, w, h): Rect, size: f32, weight: i32, c: Rgba, align: Align) {
+        if s.is_empty() {
+            return;
+        }
+        unsafe {
+            let Ok(fmt) = self.g.format(size, weight) else { return };
+            let _ = fmt.SetTextAlignment(match align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            });
+            let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            if let Ok(sign) = self.g.dw.CreateEllipsisTrimmingSign(&fmt) {
+                let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+                let _ = fmt.SetTrimming(&trim, &sign);
+            }
+            let w16: Vec<u16> = s.encode_utf16().collect();
+            self.rt.DrawText(&w16, &fmt, &rc(x, y, w, h), self.set(c), D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+
+    /// Draws icon paths (24 unit grid) into a square of `size` at (x, y).
+    pub fn icon(&self, paths: &[&str], x: f32, y: f32, size: f32, c: Rgba, stroke: f32) {
+        let s = size / 24.0;
+        unsafe {
+            let mut old = Matrix3x2::identity();
+            self.rt.GetTransform(&mut old);
+            let m = Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: x, m32: y };
+            self.rt.SetTransform(&m);
+            let style = self.stroke_style();
+            for d in paths {
+                if let Ok(g) = self.g.path(d, false) {
+                    self.rt.DrawGeometry(&g, self.set(c), stroke, style.as_ref());
+                }
+            }
+            self.rt.SetTransform(&old);
+        }
+    }
+
+    fn stroke_style(&self) -> Option<ID2D1StrokeStyle> {
+        let props = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 4.0,
+            dashStyle: D2D1_DASH_STYLE_SOLID,
+            dashOffset: 0.0,
+        };
+        unsafe { self.g.d2d.CreateStrokeStyle(&props, None).ok() }
+    }
+
+    /// A path in absolute coordinates, filled and/or stroked.
+    pub fn path(&self, d: &str, fill: Option<Rgba>, stroke: Option<(Rgba, f32)>) {
+        unsafe {
+            let Ok(g) = self.g.path(d, fill.is_some()) else { return };
+            if let Some(f) = fill {
+                self.rt.FillGeometry(&g, self.set(f), None);
+            }
+            if let Some((c, wd)) = stroke {
+                let style = self.stroke_style();
+                self.rt.DrawGeometry(&g, self.set(c), wd, style.as_ref());
+            }
+        }
+    }
+
+    /// Union of a filled path and its widened outline, so a translucent fill is not doubled.
+    pub fn fill_path_rounded(&self, d: &str, grow: f32, c: Rgba) {
+        unsafe {
+            let Ok(g) = self.g.path(d, true) else { return };
+            let Ok(wide) = self.g.d2d.CreatePathGeometry() else { return };
+            let Ok(sink) = wide.Open() else { return };
+            let style = self.stroke_style();
+            if g.Widen(grow * 2.0, style.as_ref(), None, 0.25, &sink).is_err() {
+                return;
+            }
+            let _ = sink.Close();
+            let geos: [Option<ID2D1Geometry>; 2] = [g.cast().ok(), wide.cast().ok()];
+            let Ok(group) = self.g.d2d.CreateGeometryGroup(D2D1_FILL_MODE_WINDING, &geos) else { return };
+            self.rt.FillGeometry(&group, self.set(c), None);
+        }
+    }
+
+    /// Keycap as in the design: white face, 1px border, 2px darker bottom edge.
+    pub fn keycap(&self, label: &str, (x, y, w, h): Rect, size: f32, edge: Rgba, dim: f32) {
+        let p = &self.g.pal;
+        let a = dim;
+        self.fill_rrect((x, y, w, h), 4.0, with_alpha(p.solid, p.solid.1 * a));
+        self.stroke_rrect((x, y, w, h), 4.0, with_alpha(p.border, p.border.1 * a), 1.0);
+        self.line(x + 3.0, y + h - 1.0, x + w - 3.0, y + h - 1.0, with_alpha(edge, a), 2.0);
+        self.text(label, (x, y - 1.0, w, h), size, 600, with_alpha(p.text, a), Align::Center);
+    }
+
+    /// Letter tile used in place of an app icon.
+    pub fn tile(&self, name: &str, x: f32, y: f32, size: f32) {
+        let color = Rgba::solid(theme::tile_color(name));
+        self.fill_rrect((x, y, size, size), 6.0, color);
+        self.text(&theme::tile_letter(name), (x, y, size, size), size * 0.5, 600, Rgba::solid(0xFFFFFF), Align::Center);
+    }
+}
+
+pub enum Shadow {
+    RRect(Rect, f32),
+    Circle(f32, f32, f32),
+}
+
+/// A DIB-backed render target for a per-pixel-alpha layered window.
+pub struct Surface {
+    pub w: i32,
+    pub h: i32,
+    mem: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    rt: ID2D1DCRenderTarget,
+}
+
+impl Surface {
+    pub fn new(g: &Gfx, lw: f32, lh: f32) -> Result<Surface> {
+        let w = (lw * g.scale).ceil() as i32;
+        let h = (lh * g.scale).ceil() as i32;
+        unsafe {
+            let screen = GetDC(None);
+            let mem = CreateCompatibleDC(Some(screen));
+            let bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bmp = CreateDIBSection(Some(screen), &bi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            ReleaseDC(None, screen);
+            let old = SelectObject(mem, bmp.into());
+            let props = D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0 * g.scale,
+                dpiY: 96.0 * g.scale,
+                usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+            };
+            let rt = g.d2d.CreateDCRenderTarget(&props)?;
+            rt.BindDC(mem, &RECT { left: 0, top: 0, right: w, bottom: h })?;
+            Ok(Surface { w, h, mem, bmp, old, rt })
+        }
+    }
+
+    pub fn draw<R>(&self, g: &Gfx, f: impl FnOnce(&Canvas) -> R) -> Result<R> {
+        unsafe {
+            let rt: ID2D1RenderTarget = self.rt.cast()?;
+            let canvas = Canvas::new(g, rt.clone())?;
+            rt.BeginDraw();
+            canvas.clear();
+            let r = f(&canvas);
+            rt.EndDraw(None, None)?;
+            Ok(r)
+        }
+    }
+
+    /// Shows the pixels in `hwnd` at screen position (x, y).
+    pub fn present(&self, hwnd: HWND, x: i32, y: i32) {
+        unsafe {
+            let screen = GetDC(None);
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let _ = UpdateLayeredWindow(
+                hwnd,
+                Some(screen),
+                Some(&POINT { x, y }),
+                Some(&SIZE { cx: self.w, cy: self.h }),
+                Some(self.mem),
+                Some(&POINT { x: 0, y: 0 }),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            ReleaseDC(None, screen);
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.mem, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.mem);
+        }
+    }
+}
+
+/// Renders into a PNG file. Used by `nonet.exe --preview` so designs can be checked by eye.
+pub fn render_png(g: &Gfx, lw: f32, lh: f32, path: &str, f: impl FnOnce(&Canvas)) -> Result<()> {
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::*;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let (pw, ph) = ((lw * g.scale).ceil() as u32, (lh * g.scale).ceil() as u32);
+        let bitmap = wic.CreateBitmap(pw, ph, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnDemand)?;
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0 * g.scale,
+            dpiY: 96.0 * g.scale,
+            usage: D2D1_RENDER_TARGET_USAGE_NONE,
+            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+        };
+        let rt = g.d2d.CreateWicBitmapRenderTarget(&bitmap, &props)?;
+        let canvas = Canvas::new(g, rt.cast()?)?;
+        rt.BeginDraw();
+        canvas.clear();
+        f(&canvas);
+        rt.EndDraw(None, None)?;
+
+        let wpath: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        let stream = wic.CreateStream()?;
+        stream.InitializeFromFilename(PCWSTR(wpath.as_ptr()), 0x4000_0000)?; // GENERIC_WRITE
+        let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
+        let mut frame = None;
+        enc.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+        let frame = frame.unwrap();
+        frame.Initialize(None)?;
+        frame.SetSize(pw, ph)?;
+        let mut fmt = GUID_WICPixelFormat32bppPBGRA;
+        frame.SetPixelFormat(&mut fmt)?;
+        frame.WriteSource(&bitmap, std::ptr::null())?;
+        frame.Commit()?;
+        enc.Commit()?;
+        Ok(())
+    }
+}
+
+/// Loads the graphics DLLs and the font cache once in the background, so the first
+/// wheel open is as fast as later ones. Everything is released again.
+pub fn prewarm() {
+    let Ok(g) = Gfx::new(false, 1.0) else { return };
+    let Ok(s) = Surface::new(&g, 64.0, 64.0) else { return };
+    let _ = s.draw(&g, |c| c.text("Nonet", (0.0, 0.0, 64.0, 20.0), 13.0, 600, g.pal.text, Align::Center));
+}

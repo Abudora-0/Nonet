@@ -70,3 +70,12 @@ pub fn log(msg: &str) {
 macro_rules! trace {
     ($($arg:tt)*) => { $crate::util::log(&format!($($arg)*)) };
 }
+
+/// Gives the pages we are not using back to the system, so idle memory stays small.
+pub fn trim_memory() {
+    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    unsafe {
+        let _ = EmptyWorkingSet(GetCurrentProcess());
+    }
+}

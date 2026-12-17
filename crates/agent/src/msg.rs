@@ -10,6 +10,8 @@ pub const WM_WHEEL_CLOSE: u32 = WM_APP + 7;
 pub const WM_WHEEL_KEY: u32 = WM_APP + 8; // wparam: vk
 pub const WM_SHOW_SETTINGS: u32 = WM_APP + 9;
 pub const WM_PANEL_DONE: u32 = WM_APP + 10;
+pub const WM_WHEEL_HOVER: u32 = WM_APP + 11; // wparam: slice + 1, 0 for none
+pub const WM_WHEEL_CLICK: u32 = WM_APP + 12; // wparam: slice + 1, 0 for none
 
 pub const TIMER_NUMPAD_HOLD: usize = 1;
 pub const TIMER_MIDDLE_HOLD: usize = 2;
@@ -18,3 +20,4 @@ pub const TIMER_MESSAGE_HIDE: usize = 4;
 
 pub const HOTKEY_WHEEL: i32 = 1;
 pub const TRAY_UID: u32 = 1;
+pub const TIMER_TRIM: usize = 5;

@@ -1,0 +1,153 @@
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { NumpadPage, RowData } from "numpad.slint";
+export { RowData }
+export { Theme }
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> d;
+    in property <bool> active;
+    callback clicked;
+    height: 40px;
+    border-radius: 5px;
+    background: root.active || ta.has-hover ? Theme.hover : transparent;
+    if root.active: Rectangle {
+        x: 0px;
+        y: 11px;
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    Icon { x: 14px; y: 11px; d: root.d; size: 18px; }
+    Text {
+        x: 44px;
+        text: root.label;
+        font-size: 14px;
+        color: Theme.text;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Placeholder inherits Rectangle {
+    in property <string> title;
+    VerticalLayout {
+        alignment: start;
+        spacing: 6px;
+        Text { text: root.title; font-size: 28px; font-weight: 600; color: Theme.text; }
+        Text { text: "This page is coming in a later step."; font-size: 14px; color: Theme.secondary; }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Nonet settings";
+    icon: @image-url("icon.png");
+    preferred-width: 1160px;
+    preferred-height: 736px;
+    min-width: 960px;
+    min-height: 640px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+
+    in-out property <int> page: 2;
+
+    // Numpad page
+    in property <[RowData]> rows;
+    in property <string> subtitle;
+    in-out property <bool> numpad-enabled: true;
+    in-out property <string> filter;
+    in property <int> editing: -1;
+    in property <int> kind;
+    in-out property <string> target;
+    in-out property <string> shortcut-name;
+    in property <string> code1;
+    in property <string> code2;
+    in property <string> code3;
+    in property <string> status;
+    in property <int> tone;
+    in property <bool> can-save;
+    in property <string> tile-letter: "?";
+    in property <color> tile-tint: #5F5F5F;
+    callback toggle-enabled(bool);
+    callback filter-changed(string);
+    callback edit(int);
+    callback remove(int);
+    callback pick-kind(int);
+    callback browse;
+    callback target-edited(string);
+    callback name-edited(string);
+    callback key(string);
+    callback clear-code;
+    callback save;
+    callback cancel-edit;
+
+    VerticalLayout {
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 28px;
+            spacing: 24px;
+            VerticalLayout {
+                width: 200px;
+                spacing: 2px;
+                padding-top: 4px;
+                NavItem { label: "General"; d: "M12 9a3 3 0 1 0 0.01 0ZM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"; active: root.page == 0; clicked => { root.page = 0; } }
+                NavItem { label: "Wheel"; d: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z"; active: root.page == 1; clicked => { root.page = 1; } }
+                NavItem { label: "Numpad"; d: "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 16h8"; active: root.page == 2; clicked => { root.page = 2; } }
+                NavItem { label: "Clipboard"; d: "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3h6v4H9z"; active: root.page == 3; clicked => { root.page = 3; } }
+                NavItem { label: "Search"; d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4"; active: root.page == 4; clicked => { root.page = 4; } }
+                NavItem { label: "Shelf"; d: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"; active: root.page == 5; clicked => { root.page = 5; } }
+                NavItem { label: "Appearance"; d: "M12 3a9 9 0 1 0 0 18ZM12 3v18"; active: root.page == 6; clicked => { root.page = 6; } }
+                Rectangle { vertical-stretch: 1; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-top: 4px;
+                padding-bottom: 28px;
+                if root.page == 2: NumpadPage {
+                    rows: root.rows;
+                    subtitle: root.subtitle;
+                    numpad-enabled <=> root.numpad-enabled;
+                    filter <=> root.filter;
+                    editing: root.editing;
+                    kind: root.kind;
+                    target <=> root.target;
+                    shortcut-name <=> root.shortcut-name;
+                    code1: root.code1;
+                    code2: root.code2;
+                    code3: root.code3;
+                    status: root.status;
+                    tone: root.tone;
+                    can-save: root.can-save;
+                    tile-letter: root.tile-letter;
+                    tile-tint: root.tile-tint;
+                    toggle-enabled(v) => { root.toggle-enabled(v); }
+                    filter-changed(t) => { root.filter-changed(t); }
+                    edit(i) => { root.edit(i); }
+                    remove(i) => { root.remove(i); }
+                    pick-kind(k) => { root.pick-kind(k); }
+                    browse => { root.browse(); }
+                    target-edited(t) => { root.target-edited(t); }
+                    name-edited(t) => { root.name-edited(t); }
+                    key(k) => { root.key(k); }
+                    clear-code => { root.clear-code(); }
+                    save => { root.save(); }
+                    cancel-edit => { root.cancel-edit(); }
+                }
+                if root.page == 0: Placeholder { title: "General"; }
+                if root.page == 1: Placeholder { title: "Wheel"; }
+                if root.page == 3: Placeholder { title: "Clipboard"; }
+                if root.page == 4: Placeholder { title: "Search"; }
+                if root.page == 5: Placeholder { title: "Shelf"; }
+                if root.page == 6: Placeholder { title: "Appearance"; }
+            }
+        }
+    }
+}

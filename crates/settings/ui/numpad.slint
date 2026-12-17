@@ -1,0 +1,373 @@
+import { Theme } from "theme.slint";
+import { Icon, Keycap, Tile, NSwitch, PrimaryButton, QuietButton, LinkButton, IconButton, Field, Card } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct RowData {
+    header: bool,
+    title: string,
+    name: string,
+    kind: string,
+    c1: string,
+    c2: string,
+    c3: string,
+    letter: string,
+    tint: color,
+    index: int,
+}
+
+component ShortcutRow inherits Rectangle {
+    in property <RowData> r;
+    in property <bool> active: false;
+    callback edit;
+    callback remove;
+    height: 52px;
+    border-radius: 6px;
+    background: root.active ? Theme.hover : Theme.card;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    property <int> n: (r.c1 != "" ? 1 : 0) + (r.c2 != "" ? 1 : 0) + (r.c3 != "" ? 1 : 0);
+    property <length> keys-x: root.width - 8px - 64px - 8px - 96px;
+    Tile {
+        x: 12px;
+        y: 10px;
+        letter: r.letter;
+        tint: r.tint;
+        size: 32px;
+    }
+    Text {
+        x: 56px;
+        y: 8px;
+        width: root.keys-x - 56px - 8px;
+        text: r.name;
+        font-size: 14px;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Text {
+        x: 56px;
+        y: 28px;
+        width: root.keys-x - 56px - 8px;
+        text: r.kind;
+        font-size: 12px;
+        color: Theme.secondary;
+        overflow: elide;
+    }
+    Keycap { x: root.keys-x + 96px - root.n * 32px + 4px; y: 11px; label: r.c1; }
+    if r.c2 != "": Keycap { x: root.keys-x + 96px - root.n * 32px + 36px; y: 11px; label: r.c2; }
+    if r.c3 != "": Keycap { x: root.keys-x + 96px - root.n * 32px + 68px; y: 11px; label: r.c3; }
+    IconButton {
+        x: root.width - 8px - 64px;
+        y: 10px;
+        d: "M5 19l1-4L16 5l3 3L9 18z";
+        clicked => { root.edit(); }
+    }
+    IconButton {
+        x: root.width - 8px - 32px;
+        y: 10px;
+        d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13";
+        clicked => { root.remove(); }
+    }
+}
+
+component KeypadKey inherits Rectangle {
+    in property <string> label;
+    callback pressed;
+    height: 38px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.hover : Theme.field;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 3px;
+        y: parent.height - 3px;
+        width: parent.width - 6px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.edge;
+    }
+    Text {
+        text: root.label;
+        font-size: 15px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height - 2px;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+    }
+}
+
+component KindChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    height: 30px;
+    border-radius: 4px;
+    background: root.on ? Theme.accent.with-alpha(0.16) : ta.has-hover ? Theme.hover : transparent;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent : Theme.border;
+    Text {
+        text: root.label;
+        font-size: 13px;
+        color: root.on ? Theme.accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CodeBox inherits Rectangle {
+    in property <string> value;
+    width: 48px;
+    height: 52px;
+    border-radius: 6px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 3px;
+        y: parent.height - 2px;
+        width: parent.width - 6px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    Text {
+        text: root.value;
+        font-size: 22px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component NumpadPage inherits Rectangle {
+    in property <[RowData]> rows;
+    in property <string> subtitle;
+    in-out property <bool> numpad-enabled: true;
+    in-out property <string> filter;
+    in property <int> editing: -1;
+    in property <int> kind;
+    in-out property <string> target;
+    in-out property <string> shortcut-name;
+    in property <string> code1;
+    in property <string> code2;
+    in property <string> code3;
+    in property <string> status;
+    in property <int> tone;
+    in property <bool> can-save;
+    in property <string> tile-letter: "?";
+    in property <color> tile-tint: #5F5F5F;
+    callback toggle-enabled(bool);
+    callback filter-changed(string);
+    callback edit(int);
+    callback remove(int);
+    callback pick-kind(int);
+    callback browse;
+    callback target-edited(string);
+    callback name-edited(string);
+    callback key(string);
+    callback clear-code;
+    callback save;
+    callback cancel-edit;
+
+    VerticalLayout {
+        spacing: 18px;
+        HorizontalLayout {
+            alignment: stretch;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: "Numpad shortcuts"; font-size: 28px; font-weight: 600; color: Theme.text; }
+                Text { text: root.subtitle; font-size: 14px; color: Theme.secondary; }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 6px;
+                    Text { text: root.numpad-enabled ? "On" : "Off"; font-size: 14px; color: Theme.text; }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    padding-bottom: 8px;
+                    NSwitch {
+                        checked <=> root.numpad-enabled;
+                        toggled(v) => { root.toggle-enabled(v); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                Field {
+                    icon-d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4";
+                    placeholder: "Find by name or code";
+                    text <=> root.filter;
+                    edited(t) => { root.filter-changed(t); }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 4px;
+                        padding-right: 12px;
+                        for row[i] in root.rows: Rectangle {
+                            height: row.header ? 32px : 52px;
+                            if row.header: Text {
+                                y: 10px;
+                                x: 2px;
+                                horizontal-alignment: left;
+                                text: row.title;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            if !row.header: ShortcutRow {
+                                r: row;
+                                active: row.index == root.editing;
+                                edit => { root.edit(row.index); }
+                                remove => { root.remove(row.index); }
+                            }
+                        }
+                        if root.rows.length == 0: Text {
+                            text: "No shortcuts match. Add one with the form on the right.";
+                            font-size: 14px;
+                            color: Theme.secondary;
+                        }
+                    }
+                }
+            }
+            Card {
+                width: 328px;
+                background: Theme.card-alt;
+                vertical-stretch: 0;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 0px;
+                    Text {
+                        text: root.editing >= 0 ? "Edit shortcut" : "New shortcut";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Rectangle { height: 12px; }
+                    Text { text: "Opens"; font-size: 13px; color: Theme.secondary; }
+                    Rectangle { height: 6px; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        KindChip { label: "App"; on: root.kind == 0; clicked => { root.pick-kind(0); } }
+                        KindChip { label: "File"; on: root.kind == 1; clicked => { root.pick-kind(1); } }
+                        KindChip { label: "Folder"; on: root.kind == 2; clicked => { root.pick-kind(2); } }
+                        KindChip { label: "Website"; on: root.kind == 3; clicked => { root.pick-kind(3); } }
+                    }
+                    Rectangle { height: 8px; }
+                    Rectangle {
+                        height: 44px;
+                        border-radius: 5px;
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Tile { x: 10px; y: 8px; letter: root.tile-letter; tint: root.tile-tint; size: 28px; }
+                        Field {
+                            x: 46px;
+                            y: 5px;
+                            width: parent.width - 46px - (root.kind == 3 ? 6px : 84px);
+                            height: 34px;
+                            background: transparent;
+                            border-width: 0px;
+                            text <=> root.target;
+                            read-only: root.kind != 3;
+                            placeholder: root.kind == 3 ? "https://example.com" : "Choose what to open";
+                            edited(t) => { root.target-edited(t); }
+                        }
+                        if root.kind != 3: LinkButton {
+                            x: parent.width - self.width - 6px;
+                            y: 8px;
+                            text: "Browse";
+                            clicked => { root.browse(); }
+                        }
+                    }
+                    Rectangle { height: 8px; }
+                    Field {
+                        placeholder: "Name";
+                        text <=> root.shortcut-name;
+                        edited(t) => { root.name-edited(t); }
+                    }
+                    Rectangle { height: 14px; }
+                    Text { text: "Code, typed on your numpad or clicked here"; font-size: 13px; color: Theme.secondary; }
+                    Rectangle { height: 6px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        CodeBox { value: root.code1; }
+                        CodeBox { value: root.code2; }
+                        CodeBox { value: root.code3; }
+                        Rectangle { horizontal-stretch: 1; }
+                        VerticalLayout {
+                            alignment: center;
+                            LinkButton { text: "Clear"; clicked => { root.clear-code(); } }
+                        }
+                    }
+                    Rectangle { height: 10px; }
+                    Text {
+                        text: root.status;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        min-height: 36px;
+                        color: root.tone == 1 ? Theme.ok : root.tone == 2 ? Theme.error : Theme.secondary;
+                    }
+                    Rectangle { height: 4px; }
+                    GridLayout {
+                        spacing: 6px;
+                        Row {
+                            KeypadKey { label: "7"; pressed => { root.key("7"); } }
+                            KeypadKey { label: "8"; pressed => { root.key("8"); } }
+                            KeypadKey { label: "9"; pressed => { root.key("9"); } }
+                        }
+                        Row {
+                            KeypadKey { label: "4"; pressed => { root.key("4"); } }
+                            KeypadKey { label: "5"; pressed => { root.key("5"); } }
+                            KeypadKey { label: "6"; pressed => { root.key("6"); } }
+                        }
+                        Row {
+                            KeypadKey { label: "1"; pressed => { root.key("1"); } }
+                            KeypadKey { label: "2"; pressed => { root.key("2"); } }
+                            KeypadKey { label: "3"; pressed => { root.key("3"); } }
+                        }
+                    }
+                    Rectangle { height: 14px; }
+                    PrimaryButton {
+                        text: "Save shortcut";
+                        enabled: root.can-save;
+                        clicked => { root.save(); }
+                    }
+                    if root.editing >= 0: Rectangle { height: 8px; }
+                    if root.editing >= 0: QuietButton {
+                        text: "Cancel";
+                        clicked => { root.cancel-edit(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Typing on the numpad fills the code, as in the design.
+    fs := FocusScope {
+        key-pressed(e) => {
+            root.key(e.text);
+            accept
+        }
+    }
+    init => { fs.focus(); }
+}

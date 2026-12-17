@@ -1,0 +1,289 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Path {
+    in property <string> d;
+    in property <length> size: 18px;
+    in property <color> tint: Theme.text;
+    in property <length> thickness: 1.6px;
+    commands: d;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: size;
+    height: size;
+    stroke: tint;
+    stroke-width: root.thickness;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+}
+
+export component Keycap inherits Rectangle {
+    in property <string> label;
+    in property <length> cap-w: 28px;
+    in property <length> cap-h: 30px;
+    in property <length> font-size: 13px;
+    in property <bool> accent-edge: false;
+    width: cap-w;
+    height: cap-h;
+    background: Theme.field;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 3px;
+        y: parent.height - 3px;
+        width: parent.width - 6px;
+        height: 2px;
+        border-radius: 1px;
+        background: root.accent-edge ? Theme.accent : Theme.edge;
+    }
+    Text {
+        text: root.label;
+        font-family: Theme.font;
+        font-size: root.font-size;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height - 1px;
+    }
+}
+
+export component Tile inherits Rectangle {
+    in property <string> letter;
+    in property <color> tint;
+    in property <length> size: 32px;
+    width: size;
+    height: size;
+    border-radius: 6px;
+    background: tint;
+    Text {
+        text: root.letter;
+        font-family: Theme.font;
+        font-size: root.size * 0.45;
+        font-weight: 600;
+        color: #FFFFFF;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component NSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    callback toggled(bool);
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? Theme.accent : transparent;
+    border-width: root.checked ? 0px : 1px;
+    border-color: Theme.edge;
+    Rectangle {
+        width: root.checked ? 12px : 12px;
+        height: 12px;
+        border-radius: 6px;
+        y: 4px;
+        x: root.checked ? 24px : 4px;
+        background: root.checked ? Theme.on-accent : Theme.secondary;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    border-radius: 4px;
+    background: !root.enabled ? Theme.hover : ta.pressed ? Theme.accent.with-alpha(0.8) : ta.has-hover ? Theme.accent.with-alpha(0.9) : Theme.accent;
+    Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 14px;
+        color: root.enabled ? Theme.on-accent : Theme.secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component QuietButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.text;
+    callback clicked;
+    height: 34px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: ta.pressed ? Theme.hover : ta.has-hover ? Theme.hover : Theme.field;
+    Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 14px;
+        color: root.tint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    width: label.preferred-width + 12px;
+    height: 28px;
+    border-radius: 4px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    label := Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 13px;
+        color: Theme.accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> d;
+    in property <string> tip;
+    in property <color> tint: Theme.text;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    Icon {
+        d: root.d;
+        size: 16px;
+        tint: root.tint;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Single line text box in the Fluent style: bottom edge turns accent while focused.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> icon-d;
+    in property <bool> read-only: false;
+    callback edited(string);
+    callback accepted;
+    height: 34px;
+    border-radius: 4px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 2px;
+        y: parent.height - 2px;
+        width: parent.width - 4px;
+        height: input.has-focus ? 2px : 1px;
+        background: input.has-focus ? Theme.accent : Theme.edge;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        if root.icon-d != "": Icon {
+            d: root.icon-d;
+            size: 15px;
+            tint: Theme.secondary;
+            y: (root.height - self.height) / 2;
+        }
+        Rectangle {
+            input := TextInput {
+                text <=> root.text;
+                read-only: root.read-only;
+                font-family: Theme.font;
+                font-size: 14px;
+                color: Theme.text;
+                vertical-alignment: center;
+                single-line: true;
+                width: parent.width;
+                height: parent.height;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
+            }
+            if root.text == "" && root.placeholder != "": Text {
+                text: root.placeholder;
+                font-family: Theme.font;
+                font-size: 14px;
+                color: Theme.secondary;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+// A settings row: title and help on the left, a control on the right.
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> help;
+    min-height: 56px;
+    height: max(56px, lay.preferred-height + 20px);
+    background: Theme.card;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    lay := HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: stretch;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-family: Theme.font;
+                font-size: 14px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if root.help != "": Text {
+                text: root.help;
+                font-family: Theme.font;
+                font-size: 12px;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}

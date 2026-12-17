@@ -2,18 +2,26 @@
 
 mod app;
 mod autostart;
+mod gfx;
 mod hooks;
 mod hotkey;
+mod icons;
 mod launch;
 mod msg;
 mod numpad;
+mod popup;
 mod tray;
+mod trigger;
 mod util;
+mod wheel;
 
 use app::App;
 use msg::*;
 use nonet_core::{Config, Kind, Shortcut};
 use numpad::Numpad;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
+use trigger::Middle;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -24,6 +32,10 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const CLASS: PCWSTR = w!("NonetAgentWnd");
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--preview") {
+        return preview(&args[2..]);
+    }
     unsafe {
         let _mutex = CreateMutexW(None, true, w!("Local\\NonetAgent"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -37,33 +49,27 @@ fn main() {
         let inst = GetModuleHandleW(None).unwrap_or_default();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            CLASS,
-            w!("Nonet"),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            Some(inst.into()),
-            None,
-        )
-        .expect("window");
+        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("Nonet"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)
+            .expect("window");
 
         let cfg = load_or_create_config();
         let hold = cfg.numpad.hold_ms;
+        let instant = cfg.wheel.middle_instant;
         app::init(App {
             cfg,
             hwnd,
             numpad: Numpad::new(hold),
+            middle: Middle::new(instant),
             paused: false,
             accept_injected: std::env::var_os("NONET_ACCEPT_INJECTED").is_some(),
         });
         apply_config(hwnd);
         tray::add(hwnd, false);
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            gfx::prewarm();
+            util::trim_memory();
+        });
         if let Err(e) = hooks::install() {
             util::log(&format!("hook failed: {e}"));
         }
@@ -74,6 +80,27 @@ fn main() {
             DispatchMessageW(&m);
         }
         hooks::uninstall();
+    }
+}
+
+/// `nonet --preview <popup|message|wheel> <out.png> [--code 7] [--hover 2] [--dark] [--scale 1.5]`
+fn preview(args: &[String]) {
+    let what = args.first().map(String::as_str).unwrap_or("popup");
+    let out = args.get(1).cloned().unwrap_or_else(|| "preview.png".into());
+    let dark = args.iter().any(|a| a == "--dark");
+    let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let code = opt("--code").unwrap_or_default();
+    let scale = opt("--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let hover = opt("--hover").and_then(|s| s.parse().ok());
+    let r = match what {
+        "popup" => popup::preview(&out, &code, dark, scale, false),
+        "message" => popup::preview(&out, &code, dark, scale, true),
+        "wheel" => wheel::preview(&out, hover, dark, scale),
+        _ => Ok(()),
+    };
+    if let Err(e) = r {
+        util::log(&format!("preview failed: {e}"));
+        std::process::exit(1);
     }
 }
 
@@ -107,9 +134,13 @@ fn apply_config(hwnd: HWND) {
         Some(v) => v,
         None => return,
     };
-    app::with(|a| a.numpad.hold_ms = cfg.numpad.hold_ms);
+    app::with(|a| {
+        a.numpad.hold_ms = cfg.numpad.hold_ms;
+        a.middle.instant = cfg.wheel.middle_instant;
+    });
     autostart::apply(cfg.general.start_with_windows);
     tray::update(hwnd, paused);
+    hooks::set_mouse_hook(cfg.wheel.middle_enabled || wheel::is_open());
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_WHEEL);
         if cfg.wheel.hotkey_enabled {
@@ -131,6 +162,51 @@ fn open_settings(page: &str) {
     }
 }
 
+/// Opens whatever a code points at, or tells the user why nothing happened.
+fn run_code(code: &str) {
+    trace!("run code {code}");
+    let Some(cfg) = app::with(|a| a.cfg.clone()) else { return };
+    match nonet_core::codes::find(&cfg.shortcuts, code) {
+        Some(s) => {
+            if !launch::run(s) {
+                popup::show_message(&cfg, code, &format!("Could not open {}", s.name), "Check the target in Nonet settings.");
+            }
+        }
+        None => popup::show_message(&cfg, code, &format!("No shortcut for {code}"), "Nothing was run."),
+    }
+}
+
+fn close_wheel() {
+    wheel::close();
+    // Trim a little later so the window teardown is done first.
+    unsafe { SetTimer(Some(app::with(|a| a.hwnd).unwrap_or_default()), TIMER_TRIM, 3000, None) };
+    let keep = app::with(|a| {
+        a.middle.reset();
+        a.cfg.wheel.middle_enabled
+    })
+    .unwrap_or(false);
+    if !keep {
+        hooks::set_mouse_hook(false);
+    }
+}
+
+fn open_wheel(mode: wheel::Mode) {
+    let t0 = Instant::now();
+    let Some((cfg, blocked)) = app::with(|a| {
+        (a.cfg.clone(), a.paused || (a.cfg.general.disable_in_fullscreen && util::fullscreen_busy()))
+    }) else {
+        return;
+    };
+    if blocked && mode == wheel::Mode::Click {
+        return;
+    }
+    hooks::set_mouse_hook(true);
+    wheel::open(&cfg, mode, t0);
+    if !wheel::is_open() {
+        close_wheel();
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER => {
@@ -138,7 +214,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 TIMER_NUMPAD_HOLD => {
                     let _ = KillTimer(Some(hwnd), TIMER_NUMPAD_HOLD);
                     if let Some((acts, hold)) = app::with(|a| (a.numpad.on_timer(), a.cfg.numpad.hold_ms)) {
-                        hooks::exec(hwnd, hold, "", acts);
+                        hooks::exec(hwnd, hold, acts);
                     }
                 }
                 TIMER_NUMPAD_SAFETY => {
@@ -146,21 +222,99 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     app::with(|a| a.numpad.reset());
                     let _ = PostMessageW(Some(hwnd), WM_NUMPAD_POPUP, WPARAM(0), LPARAM(0));
                 }
+                TIMER_TRIM => {
+                    let _ = KillTimer(Some(hwnd), TIMER_TRIM);
+                    util::trim_memory();
+                }
+                TIMER_MIDDLE_HOLD => {
+                    let _ = KillTimer(Some(hwnd), TIMER_MIDDLE_HOLD);
+                    if let Some((acts, hold)) = app::with(|a| (a.middle.on_timer(), a.cfg.wheel.middle_hold_ms)) {
+                        hooks::exec_mouse(hwnd, hold, acts);
+                    }
+                }
                 _ => {}
             }
             LRESULT(0)
         }
-        WM_NUMPAD_POPUP => LRESULT(0),
-        WM_NUMPAD_RUN => {
-            let code = hooks::digit_code_from_msg(wp.0, lp.0);
-            let sc = app::with(|a| nonet_core::codes::find(&a.cfg.shortcuts, &code).cloned()).flatten();
-            match sc {
-                Some(s) => {
-                    if !launch::run(&s) {
-                        trace!("failed to open {}", s.target);
+        WM_NUMPAD_POPUP => {
+            match wp.0 {
+                0 => popup::hide(),
+                _ => {
+                    if let Some((cfg, code)) = app::with(|a| (a.cfg.clone(), a.numpad.code.clone())) {
+                        popup::show(&cfg, &code);
                     }
                 }
-                None => trace!("unknown code {code}"),
+            }
+            LRESULT(0)
+        }
+        WM_NUMPAD_RUN => {
+            run_code(&hooks::digit_code_from_msg(wp.0, lp.0));
+            LRESULT(0)
+        }
+        WM_WHEEL_OPEN => {
+            open_wheel(wheel::Mode::Hold);
+            LRESULT(0)
+        }
+        WM_WHEEL_HOVER => {
+            wheel::hover(wp.0 as i32 - 1);
+            LRESULT(0)
+        }
+        WM_WHEEL_CLICK => {
+            let slice = wp.0 as i32 - 1;
+            if slice >= 0 {
+                if let Some(cfg) = app::with(|a| a.cfg.clone()) {
+                    wheel::activate(&cfg, slice as usize);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_WHEEL_RELEASE => {
+            if !wheel::is_open() {
+                return LRESULT(0);
+            }
+            let Some(cfg) = app::with(|a| a.cfg.clone()) else { return LRESULT(0) };
+            let code = wheel::code();
+            if !code.is_empty() && cfg.wheel.codes_run_on != "enter" {
+                close_wheel();
+                run_code(&code);
+            } else if cfg.wheel.hold_release_selects {
+                match wheel::hovered() {
+                    Some(s) => wheel::activate(&cfg, s),
+                    None => close_wheel(),
+                }
+            } else {
+                // Keep it open and let the user click, like the hotkey mode.
+                wheel::HOLD_MODE.store(false, Relaxed);
+            }
+            LRESULT(0)
+        }
+        WM_WHEEL_KEY => {
+            let Some(cfg) = app::with(|a| a.cfg.clone()) else { return LRESULT(0) };
+            let mut code = wheel::code();
+            let vk = wp.0 as u32;
+            if let Some(d) = numpad::digit_of(vk) {
+                if code.len() < 3 {
+                    code.push(d);
+                }
+                wheel::set_code(&cfg, code);
+            } else if vk == numpad::VK_BACK {
+                code.pop();
+                wheel::set_code(&cfg, code);
+            } else if !code.is_empty() {
+                close_wheel();
+                run_code(&code);
+            }
+            LRESULT(0)
+        }
+        WM_WHEEL_CLOSE => {
+            close_wheel();
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            if wheel::is_open() {
+                close_wheel();
+            } else {
+                open_wheel(wheel::Mode::Click);
             }
             LRESULT(0)
         }
@@ -191,6 +345,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let paused = app::with(|a| {
                         a.paused = !a.paused;
                         a.numpad.reset();
+                        a.middle.reset();
                         a.paused
                     })
                     .unwrap_or(false);

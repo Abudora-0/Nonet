@@ -1,0 +1,22 @@
+import { Palette } from "std-widgets.slint";
+
+// Tokens from the approved design. Keep in sync with crates/core/src/theme.rs.
+export global Theme {
+    // 0 follow Windows, 1 light, 2 dark
+    in property <int> mode: 0;
+    out property <bool> dark: root.mode == 2 || (root.mode == 0 && Palette.color-scheme == ColorScheme.dark);
+    out property <color> bg: dark ? #202020 : #F3F3F3;
+    out property <color> card: dark ? #2B2B2B : #FFFFFF;
+    out property <color> card-alt: dark ? #272727 : #FBFBFB;
+    out property <color> field: dark ? #FFFFFF0F : #FFFFFF;
+    out property <color> border: dark ? #FFFFFF1A : #0000001A;
+    out property <color> text: dark ? #FFFFFF : #1A1A1A;
+    out property <color> secondary: dark ? #C5C5C5 : #5F5F5F;
+    out property <color> hover: dark ? #FFFFFF13 : #0000000E;
+    out property <color> accent: dark ? #B9A6FF : #5B3FC4;
+    out property <color> on-accent: dark ? #1A1A1A : #FFFFFF;
+    out property <color> edge: #8A8A8A;
+    out property <color> ok: dark ? #6CCB5F : #0F6B0F;
+    out property <color> error: dark ? #FF99A4 : #B3261E;
+    out property <string> font: "Segoe UI Variable Text";
+}

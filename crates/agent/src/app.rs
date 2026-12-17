@@ -1,4 +1,5 @@
 use crate::numpad::Numpad;
+use crate::trigger::Middle;
 use nonet_core::Config;
 use std::cell::RefCell;
 use windows::Win32::Foundation::HWND;
@@ -7,6 +8,7 @@ pub struct App {
     pub cfg: Config,
     pub hwnd: HWND,
     pub numpad: Numpad,
+    pub middle: Middle,
     pub paused: bool,
     /// Test only: treat injected key events as real ones (NONET_ACCEPT_INJECTED=1).
     pub accept_injected: bool,
