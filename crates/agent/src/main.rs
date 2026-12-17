@@ -8,11 +8,15 @@ mod hooks;
 mod hotkey;
 mod icons;
 mod launch;
+mod media;
 mod msg;
+mod note;
 mod numpad;
 mod panel;
 mod popup;
 mod search;
+mod shelf;
+mod switch;
 mod tray;
 mod trigger;
 mod util;
@@ -68,9 +72,12 @@ fn main() {
             accept_injected: std::env::var_os("NONET_ACCEPT_INJECTED").is_some(),
         });
         apply_config(hwnd);
+        if let Some(cfg) = app::with(|a| a.cfg.clone()) {
+            shelf::load(&cfg);
+        }
         tray::add(hwnd, false);
         std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
+            std::thread::sleep(std::time::Duration::from_millis(250));
             gfx::prewarm();
             util::trim_memory();
         });
@@ -100,7 +107,7 @@ fn preview(args: &[String]) {
         "popup" => popup::preview(&out, &code, dark, scale, false),
         "message" => popup::preview(&out, &code, dark, scale, true),
         "wheel" => wheel::preview(&out, hover, dark, scale),
-        "search" | "clipboard" => panel::preview(&out, what, dark, scale, hover.unwrap_or(0)),
+        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" => panel::preview(&out, what, dark, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -129,6 +136,8 @@ fn load_or_create_config() -> Config {
         sample("12", "Windows Settings", Kind::App, "ms-settings:"),
         sample("4", "Task Manager", Kind::App, "taskmgr.exe"),
     ];
+    let pin = |name: &str, target: &str| nonet_core::Pinned { name: name.into(), target: target.into() };
+    cfg.pinned = vec![pin("File Explorer", "explorer.exe"), pin("Notepad", "notepad.exe"), pin("Calculator", "calc.exe")];
     let _ = cfg.save_to(&path);
     cfg
 }
@@ -182,6 +191,13 @@ fn run_code(code: &str) {
     }
 }
 
+/// Media actions change the volume a moment after the key press, so the panel redraws once more.
+fn schedule_panel_refresh() {
+    if let Some(h) = app::with(|a| a.hwnd) {
+        unsafe { SetTimer(Some(h), TIMER_PANEL_REFRESH, 160, None) };
+    }
+}
+
 fn close_wheel() {
     wheel::close();
     // Trim a little later so the window teardown is done first.
@@ -227,6 +243,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = KillTimer(Some(hwnd), TIMER_NUMPAD_SAFETY);
                     app::with(|a| a.numpad.reset());
                     let _ = PostMessageW(Some(hwnd), WM_NUMPAD_POPUP, WPARAM(0), LPARAM(0));
+                }
+                TIMER_PANEL_REFRESH => {
+                    let _ = KillTimer(Some(hwnd), TIMER_PANEL_REFRESH);
+                    panel::refresh_open();
                 }
                 TIMER_TRIM => {
                     let _ = KillTimer(Some(hwnd), TIMER_TRIM);

@@ -5,4 +5,4 @@ pub mod config;
 pub mod paths;
 pub mod theme;
 
-pub use config::{Config, Kind, Shortcut};
+pub use config::{Config, Kind, Pinned, Shortcut};

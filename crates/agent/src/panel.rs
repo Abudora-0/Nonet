@@ -3,6 +3,7 @@
 //! the hooks as messages, so the panel never takes focus from the app you are working in.
 
 use crate::gfx::*;
+use crate::popup;
 use crate::wheel;
 use nonet_core::theme::Rgba;
 use nonet_core::Config;
@@ -25,6 +26,8 @@ const GAP: f32 = 12.0;
 // Read by the hooks without touching any RefCell.
 pub static OPEN: AtomicBool = AtomicBool::new(false);
 pub static TEXT: AtomicBool = AtomicBool::new(false);
+/// Clicks on the card go to the window itself (the Shelf needs real mouse input to start a drag).
+pub static PASS: AtomicBool = AtomicBool::new(false);
 static L: AtomicI32 = AtomicI32::new(0);
 static T: AtomicI32 = AtomicI32::new(0);
 static R: AtomicI32 = AtomicI32::new(0);
@@ -76,6 +79,8 @@ pub struct Row {
     pub title: String,
     pub sub: String,
     pub right: String,
+    /// Shows a remove button at the right edge.
+    pub removable: bool,
 }
 
 #[derive(Default)]
@@ -88,6 +93,8 @@ pub struct Content {
     pub empty: (String, String),
     pub footer: String,
     pub footer_error: bool,
+    /// Text of a multi-line box, used by the quick note.
+    pub area: Option<String>,
 }
 
 struct Live {
@@ -104,6 +111,8 @@ struct Live {
     /// Card position and size in screen pixels.
     pos: (i32, i32),
     size: (i32, i32),
+    /// Row and screen point where the left button went down, for click versus drag.
+    press: Option<(usize, (i32, i32))>,
 }
 
 thread_local! {
@@ -124,9 +133,56 @@ fn ensure_class() {
     }
 }
 
+fn cursor() -> (i32, i32) {
+    let mut p = windows::Win32::Foundation::POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
     match msg {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // The Shelf gets real mouse input so a press can turn into a drag out of the panel.
+        WM_LBUTTONDOWN if PASS.load(Relaxed) => {
+            let pt = cursor();
+            with_live(|l| l.press = row_at(l, pt.0, pt.1).map(|r| (r, pt)));
+            SetCapture(hwnd);
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE if PASS.load(Relaxed) && wp.0 & 1 != 0 => {
+            let pt = cursor();
+            let start = with_live(|l| l.press).flatten();
+            if let Some((row, from)) = start {
+                let (dx, dy) = ((pt.0 - from.0).abs(), (pt.1 - from.1).abs());
+                if dx.max(dy) > 6 {
+                    with_live(|l| l.press = None);
+                    let _ = ReleaseCapture();
+                    crate::shelf::drag_out(row);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP if PASS.load(Relaxed) => {
+            let _ = ReleaseCapture();
+            let pt = cursor();
+            if let Some((row, _)) = with_live(|l| l.press.take()).flatten() {
+                let on_remove = with_live(|l| {
+                    let right = l.pos.0 + l.size.0;
+                    pt.0 > right - (44.0 * l.gfx.scale) as i32
+                })
+                .unwrap_or(false);
+                if on_remove {
+                    crate::shelf::remove(row);
+                } else {
+                    crate::close_wheel();
+                    crate::shelf::open(row);
+                }
+            }
+            LRESULT(0)
+        }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
@@ -135,18 +191,41 @@ fn build(kind: Kind, query: &str, cfg: &Config) -> Content {
     match kind {
         Kind::Search => crate::search::content(query, cfg),
         Kind::Clipboard => crate::clipboard::content(cfg),
-        _ => Content {
-            title: format!("{kind:?}"),
-            empty: ("Not available yet".into(), "This panel arrives in a later step.".into()),
-            footer: "Esc closes the wheel.".into(),
-            ..Default::default()
-        },
+        Kind::Switch => crate::switch::content(query),
+        Kind::Apps => apps_content(cfg),
+        Kind::Media => crate::media::content(),
+        Kind::Shelf => crate::shelf::content(cfg),
+        Kind::Note => crate::note::content(query),
     }
 }
 
+fn apps_content(cfg: &Config) -> Content {
+    let rows = cfg
+        .pinned
+        .iter()
+        .map(|a| Row { icon: IconSpec::Tile(a.name.clone()), title: a.name.clone(), sub: a.target.clone(), right: String::new(), removable: false })
+        .collect();
+    Content {
+        title: "Apps".into(),
+        meta: format!("{} pinned", cfg.pinned.len()),
+        rows,
+        empty: ("No pinned apps yet".into(), "Pin the apps you open most in Nonet settings, under Wheel.".into()),
+        footer: "Click or press Enter to open.".into(),
+        ..Default::default()
+    }
+}
+
+const AREA_H: f32 = 168.0;
+
 fn card_size(c: &Content) -> (f32, f32) {
     let rows = c.rows.len().min(MAX_ROWS);
-    let body = if c.rows.is_empty() { EMPTY_H } else { rows as f32 * ROW_H };
+    let body = if c.area.is_some() {
+        AREA_H
+    } else if c.rows.is_empty() {
+        EMPTY_H
+    } else {
+        rows as f32 * ROW_H
+    };
     (W, HEADER_H + body + 8.0 + FOOTER_H)
 }
 
@@ -185,23 +264,32 @@ pub fn open(kind: Kind, cfg: &Config) {
         }
     };
     crate::search::reset();
-    let content = build(kind, "", cfg);
+    if kind == Kind::Switch {
+        crate::switch::reset();
+    }
+    let query = if kind == Kind::Note { crate::note::draft() } else { String::new() };
+    let content = build(kind, &query, cfg);
     let mut live = Live {
         hwnd,
         gfx,
         cfg: cfg.clone(),
         kind,
-        query: String::new(),
+        query,
         content,
         sel: 0,
         top: 0,
         anchor,
         pos: (0, 0),
         size: (1, 1),
+        press: None,
     };
     crate::trace!("panel open {:?}", kind);
     TEXT.store(kind.is_text(), Relaxed);
     wheel::TEXT_FOCUS.store(kind.is_text(), Relaxed);
+    PASS.store(kind == Kind::Shelf, Relaxed);
+    if kind == Kind::Shelf {
+        crate::shelf::register_target(hwnd, crate::shelf::Area::Panel);
+    }
     render(&mut live);
     OPEN.store(true, Relaxed);
     PANEL.with(|p| *p.borrow_mut() = Some(live));
@@ -211,7 +299,11 @@ pub fn close() {
     OPEN.store(false, Relaxed);
     TEXT.store(false, Relaxed);
     wheel::TEXT_FOCUS.store(false, Relaxed);
+    PASS.store(false, Relaxed);
     if let Some(live) = PANEL.with(|p| p.borrow_mut().take()) {
+        if live.kind == Kind::Shelf {
+            crate::shelf::revoke_target(live.hwnd);
+        }
         unsafe {
             let _ = DestroyWindow(live.hwnd);
         }
@@ -297,7 +389,20 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
 
     // Rows or the empty state.
     let ry = y0 + HEADER_H;
-    if ct.rows.is_empty() {
+    if let Some(text) = &ct.area {
+        let bx = (x0 + 8.0, ry, w - 16.0, AREA_H - 4.0);
+        c.fill_rrect(bx, 4.0, p.solid);
+        c.stroke_rrect(bx, 4.0, p.border, 1.0);
+        c.fill_rrect((bx.0 + 4.0, bx.1 + bx.3 - 2.0, bx.2 - 8.0, 2.0), 1.0, p.accent);
+        let inner = (bx.0 + 12.0, bx.1 + 10.0, bx.2 - 24.0, bx.3 - 22.0);
+        if text.is_empty() {
+            c.text("Type your note", (inner.0, inner.1, inner.2, 22.0), 14.0, 400, p.secondary, Align::Left);
+            c.fill_rect((inner.0, inner.1 + 2.0, 1.0, 18.0), p.text);
+        } else {
+            let (cx, cy, ch) = c.text_block(text, inner, 14.0, p.text);
+            c.fill_rect((inner.0 + cx + 1.0, inner.1 + cy + 1.0, 1.0, ch - 2.0), p.text);
+        }
+    } else if ct.rows.is_empty() {
         c.text(&ct.empty.0, (x0 + 20.0, ry + 20.0, w - 40.0, 24.0), 14.0, 600, p.text, Align::Center);
         c.text(&ct.empty.1, (x0 + 28.0, ry + 44.0, w - 56.0, 36.0), 12.0, 400, p.secondary, Align::Center);
     } else {
@@ -318,11 +423,15 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
                 }
             }
             let tx = ix + 32.0 + 12.0;
-            let right_w = if row.right.is_empty() { 0.0 } else { 76.0 };
+            let right_w = if row.removable { 36.0 } else if row.right.is_empty() { 0.0 } else { 76.0 };
             let tw = w - (tx - x0) - 16.0 - right_w;
             c.text(&row.title, (tx, y + 5.0, tw, 20.0), 14.0, 400, p.text, Align::Left);
             c.text(&row.sub, (tx, y + 24.0, tw, 18.0), 12.0, 400, p.secondary, Align::Left);
-            if right_w > 0.0 {
+            if row.removable {
+                if lit {
+                    c.icon(crate::icons::CLOSE, x0 + w - 16.0 - 24.0, y + (ROW_H - 16.0) / 2.0, 16.0, p.secondary, 1.5);
+                }
+            } else if right_w > 0.0 {
                 c.text(&row.right, (x0 + w - 16.0 - right_w, y, right_w, ROW_H), 12.0, 400, p.secondary, Align::Right);
             }
         }
@@ -413,14 +522,23 @@ pub fn on_scroll(delta: i32) {
 }
 
 fn refresh(l: &mut Live) {
+    if l.kind == Kind::Note {
+        crate::note::set_draft(&l.query);
+    }
     l.content = build(l.kind, &l.query, &l.cfg);
     keep_visible(l);
     render(l);
 }
 
+/// Rebuilds the open panel after its data changed, for example a file dropped on the Shelf.
+pub fn refresh_open() {
+    with_live(refresh);
+}
+
 pub fn on_char(ch: char) {
     with_live(|l| {
-        if !l.kind.is_text() || ch.is_control() || l.query.chars().count() >= 200 {
+        let max = if l.kind == Kind::Note { 4000 } else { 200 };
+        if !l.kind.is_text() || ch.is_control() || l.query.chars().count() >= max {
             return;
         }
         l.query.push(ch);
@@ -440,7 +558,15 @@ pub fn on_key(vk: u32, ctrl: bool) {
     const UP: u32 = 0x26;
     const DOWN: u32 = 0x28;
     const V: u32 = 0x56;
+    const DELETE: u32 = 0x2E;
     if vk == RETURN {
+        if !ctrl && with_live(|l| l.kind == Kind::Note).unwrap_or(false) {
+            with_live(|l| {
+                l.query.push('\n');
+                refresh(l);
+            });
+            return;
+        }
         let sel = with_live(|l| l.sel);
         if let Some(i) = sel {
             activate(i, ctrl);
@@ -463,11 +589,21 @@ pub fn on_key(vk: u32, ctrl: bool) {
                 refresh(l);
                 return;
             }
+            DELETE if l.kind == Kind::Shelf => {
+                let sel = l.sel;
+                crate::shelf::remove(sel);
+                return;
+            }
             V if ctrl && l.kind.is_text() => {
                 if let Some(t) = crate::clipboard::current_text() {
-                    let line: String = t.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
-                    l.query.push_str(line.trim());
-                    l.query = l.query.chars().take(200).collect();
+                    if l.kind == Kind::Note {
+                        l.query.push_str(&t.replace('\r', ""));
+                        l.query = l.query.chars().take(4000).collect();
+                    } else {
+                        let line: String = t.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+                        l.query.push_str(line.trim());
+                        l.query = l.query.chars().take(200).collect();
+                    }
                     l.sel = 0;
                     l.top = 0;
                     refresh(l);
@@ -484,7 +620,6 @@ pub fn on_key(vk: u32, ctrl: bool) {
 /// Carries out the chosen row. The wheel closes first so the previous window is back in front.
 fn activate(idx: usize, ctrl: bool) {
     let Some((kind, query)) = with_live(|l| (l.kind, l.query.clone())) else { return };
-    let _ = query;
     match kind {
         Kind::Search => {
             crate::close_wheel();
@@ -495,7 +630,52 @@ fn activate(idx: usize, ctrl: bool) {
             crate::close_wheel();
             crate::clipboard::paste(idx, prev);
         }
-        _ => {}
+        Kind::Switch => {
+            crate::close_wheel();
+            crate::switch::activate(idx);
+        }
+        Kind::Apps => {
+            let target = crate::app::with(|a| a.cfg.pinned.get(idx).map(|p| p.target.clone())).flatten();
+            crate::close_wheel();
+            if let Some(t) = target {
+                crate::launch::open(&t, "");
+            }
+        }
+        Kind::Media => {
+            crate::media::activate(idx);
+            // Volume changes land a moment later, so refresh again shortly.
+            refresh_open();
+            crate::schedule_panel_refresh();
+        }
+        Kind::Shelf => {
+            crate::close_wheel();
+            crate::shelf::open(idx);
+        }
+        Kind::Note => {
+            if ctrl {
+                save_note(&query);
+            }
+        }
+    }
+}
+
+/// Ctrl+Enter in the note: write it out and confirm with a short message.
+fn save_note(text: &str) {
+    let cfg = crate::app::with(|a| a.cfg.clone());
+    match crate::note::save(text) {
+        Some(path) => {
+            crate::close_wheel();
+            if let Some(cfg) = cfg {
+                popup::show_message(&cfg, "", "Note saved", &path);
+            }
+        }
+        None => {
+            with_live(|l| {
+                l.content.footer = "The note is empty. Type something first.".into();
+                l.content.footer_error = true;
+                render(l);
+            });
+        }
     }
 }
 
@@ -507,8 +687,32 @@ pub fn preview(path: &str, kind: &str, dark: bool, scale: f32, sel: usize) -> wi
         title: n.into(),
         sub: d.into(),
         right: String::new(),
+        removable: false,
     };
-    let (ct, query) = if kind == "search" {
+    let (ct, query) = if kind == "media" {
+        (crate::media::content(), "")
+    } else if kind == "note" {
+        (crate::note::content("Call the dentist about Thursday\nBuy milk and bread\nSend the draft to Sam"), "")
+    } else if kind == "shelf" {
+        let mut c = Content {
+            title: "Shelf".into(),
+            meta: "3 items".into(),
+            footer: "Click opens. Drag a row out to drop the file somewhere else.".into(),
+            ..Default::default()
+        };
+        for (n, d, dir) in [("Quarterly report.pdf", "D:\\Documents", false), ("Holiday photos", "D:\\Pictures", true), ("notes.txt", "C:\\Users\\you\\Desktop", false)] {
+            let mut r = file(n, d, dir);
+            r.removable = true;
+            c.rows.push(r);
+        }
+        (c, "")
+    } else if kind == "apps" {
+        let mut c = Content { title: "Apps".into(), meta: "3 pinned".into(), footer: "Click or press Enter to open.".into(), ..Default::default() };
+        for (n, t) in [("Visual Studio Code", "C:\\Program Files\\Microsoft VS Code\\Code.exe"), ("Chrome", "chrome.exe"), ("Notepad", "notepad.exe")] {
+            c.rows.push(Row { icon: IconSpec::Tile(n.into()), title: n.into(), sub: t.into(), right: String::new(), removable: false });
+        }
+        (c, "")
+    } else if kind == "search" {
         (
             Content {
                 title: "Search".into(),
@@ -525,15 +729,15 @@ pub fn preview(path: &str, kind: &str, dark: bool, scale: f32, sel: usize) -> wi
             "inv",
         )
     } else {
-        let text = |t: &str, s: &str, r: &str| Row { icon: IconSpec::Glyph(crate::icons::TEXT), title: t.into(), sub: s.into(), right: r.into() };
+        let text = |t: &str, s: &str, r: &str| Row { icon: IconSpec::Glyph(crate::icons::TEXT), title: t.into(), sub: s.into(), right: r.into(), removable: false };
         (
             Content {
                 title: "Clipboard".into(),
                 meta: "4 of 25".into(),
                 rows: vec![
                     text("Meeting moved to 3 pm, see the agenda", "Text, 38 characters", "now"),
-                    Row { icon: IconSpec::Glyph(crate::icons::IMAGE), title: "Image".into(), sub: "1920 x 1080 pixels".into(), right: "2 min ago".into() },
-                    Row { icon: IconSpec::Glyph(crate::icons::FILE), title: "report.pdf and 2 more".into(), sub: "3 files copied".into(), right: "9 min ago".into() },
+                    Row { icon: IconSpec::Glyph(crate::icons::IMAGE), title: "Image".into(), sub: "1920 x 1080 pixels".into(), right: "2 min ago".into(), removable: false },
+                    Row { icon: IconSpec::Glyph(crate::icons::FILE), title: "report.pdf and 2 more".into(), sub: "3 files copied".into(), right: "9 min ago".into(), removable: false },
                     text("https://example.com/docs", "Text, 23 characters", "1 h ago"),
                 ],
                 footer: "Click or press Enter to paste into the window you were using.".into(),

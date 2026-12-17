@@ -218,6 +218,7 @@ pub fn content(cfg: &Config) -> Content {
                     title: first_line(t),
                     sub: format!("Text, {} characters", t.chars().count()),
                     right: ago(i.at),
+                    removable: false,
                 },
                 Data::Files(f) => {
                     let name = std::path::Path::new(&f[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -228,6 +229,7 @@ pub fn content(cfg: &Config) -> Content {
                         title,
                         sub: if f.len() > 1 { format!("{} files copied", f.len()) } else { "Copied file".into() },
                         right: ago(i.at),
+                        removable: false,
                     }
                 }
                 Data::Image { w, h, .. } => Row {
@@ -235,6 +237,7 @@ pub fn content(cfg: &Config) -> Content {
                     title: "Image".into(),
                     sub: format!("{w} x {h} pixels"),
                     right: ago(i.at),
+                    removable: false,
                 },
             })
             .collect();

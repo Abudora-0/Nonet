@@ -52,6 +52,7 @@ fn row(h: &Hit) -> Row {
         title: name_of(&h.path),
         sub: parent_of(&h.path),
         right: String::new(),
+        removable: false,
     }
 }
 

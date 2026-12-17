@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 nonet-core = { path = "../core" }
+windows-core = "0.101"
 
 [dependencies.windows]
 version = "0.101"
@@ -51,6 +52,7 @@ features = [
   "Win32_System_Console",
   "Foundation_Numerics",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_SystemServices",
 ]
 
 [build-dependencies]

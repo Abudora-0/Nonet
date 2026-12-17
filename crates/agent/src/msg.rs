@@ -26,3 +26,4 @@ pub const TIMER_MESSAGE_HIDE: usize = 4;
 pub const HOTKEY_WHEEL: i32 = 1;
 pub const TRAY_UID: u32 = 1;
 pub const TIMER_TRIM: usize = 5;
+pub const TIMER_PANEL_REFRESH: usize = 6;

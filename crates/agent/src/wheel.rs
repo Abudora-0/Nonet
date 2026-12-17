@@ -3,7 +3,6 @@
 
 use crate::gfx::*;
 use crate::icons;
-use crate::msg::*;
 use crate::popup;
 use nonet_core::theme::{self, Rgba, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLICES, WHEEL_DIAMETER};
 use nonet_core::Config;
@@ -238,6 +237,7 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
         ) else {
             return;
         };
+        crate::shelf::register_target(hwnd, crate::shelf::Area::Wheel);
         let live = Live { hwnd, gfx, center: (cx, cy), hover: None, selected: None, code: String::new() };
         crate::trace!("wheel window ready {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
         redraw(&live);
@@ -267,6 +267,7 @@ pub fn close() {
     crate::panel::close();
     popup::hide();
     if let Some(live) = WHEEL.with(|w| w.borrow_mut().take()) {
+        crate::shelf::revoke_target(live.hwnd);
         unsafe {
             let _ = DestroyWindow(live.hwnd);
         }

@@ -426,6 +426,33 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Wrapped text anchored at the top. When it overflows the box the end stays visible.
+    /// Returns the caret position (x, y, height) relative to the box, for text typed at the end.
+    pub fn text_block(&self, s: &str, (x, y, w, h): Rect, size: f32, c: Rgba) -> (f32, f32, f32) {
+        unsafe {
+            let Ok(fmt) = self.g.format(size, 400) else { return (0.0, 0.0, size) };
+            let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            let w16: Vec<u16> = s.encode_utf16().collect();
+            // A trailing line break would be ignored when measuring, so measure with a mark after it.
+            let mut measured = w16.clone();
+            measured.push(b'|' as u16);
+            let Ok(layout) = self.g.dw.CreateTextLayout(&measured, &fmt, w, 10000.0) else { return (0.0, 0.0, size) };
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = layout.GetMetrics(&mut m);
+            let (mut cx, mut cy) = (0.0f32, 0.0f32);
+            let mut hit = DWRITE_HIT_TEST_METRICS::default();
+            let _ = layout.HitTestTextPosition(w16.len() as u32, false, &mut cx, &mut cy, &mut hit);
+            let off = (cy + hit.height - h).max(0.0);
+            self.rt.PushAxisAlignedClip(&rc(x, y, w, h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            if let Ok(shown) = self.g.dw.CreateTextLayout(&w16, &fmt, w, 10000.0) {
+                self.rt.DrawTextLayout(pt(x, y - off), &shown, self.set(c), D2D1_DRAW_TEXT_OPTIONS_NONE);
+            }
+            self.rt.PopAxisAlignedClip();
+            (cx, cy - off, hit.height)
+        }
+    }
+
     /// Draws icon paths (24 unit grid) into a square of `size` at (x, y).
     pub fn icon(&self, paths: &[&str], x: f32, y: f32, size: f32, c: Rgba, stroke: f32) {
         let s = size / 24.0;

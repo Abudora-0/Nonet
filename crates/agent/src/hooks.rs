@@ -205,7 +205,7 @@ fn typed_char(vk: u32, scan: u32) -> Option<char> {
 /// Keys while a panel is open. `None` leaves the key to the normal handling.
 fn panel_key(vk: u32, down: bool, k: &KBDLLHOOKSTRUCT) -> Option<bool> {
     let ctrl = key_down(VK_CONTROL) as isize;
-    if matches!(vk, 0x21..=0x24 | 0x26 | 0x28) {
+    if matches!(vk, 0x21..=0x24 | 0x26 | 0x28 | 0x2E) {
         if down {
             post(WM_PANEL_KEY, vk as usize, ctrl);
         }
@@ -257,6 +257,7 @@ fn on_mouse(msg: u32, m: &MSLLHOOKSTRUCT) -> bool {
                 post(WM_PANEL_SCROLL, (m.mouseData >> 16) as u16 as usize, 0);
                 return true;
             }
+            WM_LBUTTONDOWN | WM_LBUTTONUP if panel::PASS.load(Relaxed) => return false,
             WM_LBUTTONDOWN => {
                 SWALLOWED_CLICK.store(true, Relaxed);
                 post(WM_PANEL_CLICK, 0, packed);
