@@ -14,6 +14,9 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
 
+/// Set by `--preview --glass` so the preview windows use the glass look too.
+pub static PREVIEW_GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub type Rect = (f32, f32, f32, f32); // x, y, w, h
 
 pub struct Gfx {
@@ -21,6 +24,10 @@ pub struct Gfx {
     pub dw: IDWriteFactory,
     pub pal: Palette,
     pub scale: f32,
+    /// Frosted glass look is on and a backdrop is available.
+    pub glass: bool,
+    /// Screen position in pixels of the surface being drawn, used to find its backdrop.
+    pub origin: std::cell::Cell<(i32, i32)>,
     family: Vec<u16>,
     geo: RefCell<HashMap<String, ID2D1PathGeometry>>,
 }
@@ -62,6 +69,17 @@ fn rc(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
 
 impl Gfx {
     pub fn new(dark: bool, scale: f32) -> Result<Gfx> {
+        Gfx::with_palette(theme::palette(dark), scale)
+    }
+
+    /// The palette and glass setting the user chose in the settings.
+    pub fn for_config(cfg: &nonet_core::Config, scale: f32) -> Result<Gfx> {
+        let mut g = Gfx::with_palette(theme::resolve(&cfg.appearance.theme, system_is_dark()), scale)?;
+        g.glass = cfg.appearance.glass;
+        Ok(g)
+    }
+
+    pub fn with_palette(pal: Palette, scale: f32) -> Result<Gfx> {
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
@@ -75,7 +93,7 @@ impl Gfx {
                     family = "Segoe UI".encode_utf16().chain(Some(0)).collect();
                 }
             }
-            Ok(Gfx { d2d, dw, pal: theme::palette(dark), scale, family, geo: RefCell::new(HashMap::new()) })
+            Ok(Gfx { d2d, dw, pal, scale, glass: PREVIEW_GLASS.load(std::sync::atomic::Ordering::Relaxed), origin: std::cell::Cell::new((0, 0)), family, geo: RefCell::new(HashMap::new()) })
         }
     }
 
@@ -523,6 +541,113 @@ impl<'a> Canvas<'a> {
         self.stroke_rrect((x, y, w, h), 4.0, with_alpha(p.border, p.border.1 * a), 1.0);
         self.line(x + 3.0, y + h - 1.0, x + w - 3.0, y + h - 1.0, with_alpha(edge, a), 2.0);
         self.text(label, (x, y - 1.0, w, h), size, 600, with_alpha(p.text, a), Align::Center);
+    }
+
+    /// Fills a panel or the wheel. With glass on it shows the blurred screen behind it under a
+    /// translucent tint and a light rim, otherwise a plain translucent fill.
+    pub fn panel_fill(&self, rect: Rect, r: f32, alpha: f32) {
+        let p = &self.g.pal;
+        let backdrop = if self.g.glass { crate::glass::current() } else { None };
+        let Some(b) = backdrop else {
+            self.fill_rrect(rect, r, Rgba(p.surface.0, alpha));
+            return;
+        };
+        self.glass_backdrop(&b, rect, r);
+        let tint = if p.dark { 0.58 } else { 0.55 };
+        self.fill_rrect(rect, r, Rgba(p.surface.0, tint));
+        // Light rim: brighter than the usual border so the edge catches the eye.
+        let (x, y, w, h) = rect;
+        let rim = if p.dark { 0.22 } else { 0.85 };
+        self.stroke_rrect((x + 0.5, y + 0.5, w - 1.0, h - 1.0), (r - 0.5).max(0.0), Rgba(0xFFFFFF, rim), 1.0);
+        // A faint sheen across the top, like light on the glass edge.
+        let sheen = self.push_clip_rrect(rect, r);
+        self.fill_fade((x, y, w, (h * 0.4).min(160.0)), Rgba(0xFFFFFF, if p.dark { 0.07 } else { 0.28 }));
+        if sheen.is_some() {
+            self.pop_clip();
+        }
+    }
+
+    /// A rectangle that fades from `top` to fully transparent at its bottom edge.
+    fn fill_fade(&self, (x, y, w, h): Rect, top: Rgba) {
+        unsafe {
+            let clear = Rgba(top.0, 0.0);
+            let stops = [
+                D2D1_GRADIENT_STOP { position: 0.0, color: col(top) },
+                D2D1_GRADIENT_STOP { position: 1.0, color: col(clear) },
+            ];
+            let Ok(coll) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2 { x, y },
+                endPoint: Vector2 { x, y: y + h },
+            };
+            let Ok(brush) = self.rt.CreateLinearGradientBrush(&props, None, &coll) else { return };
+            self.rt.FillRectangle(&rc(x, y, w, h), &brush);
+        }
+    }
+
+    fn glass_backdrop(&self, b: &crate::glass::Backdrop, (x, y, w, h): Rect, r: f32) {
+        let s = self.g.scale;
+        let k = crate::glass::K;
+        let (ox, oy) = self.g.origin.get();
+        // The rectangle in screen pixels, then in backdrop pixels, grown to whole pixels.
+        let (sx0, sy0) = (ox as f32 + x * s - b.x as f32, oy as f32 + y * s - b.y as f32);
+        let (sx1, sy1) = (sx0 + w * s, sy0 + h * s);
+        let x0 = ((sx0 / k as f32).floor() as i32).clamp(0, b.w - 1);
+        let y0 = ((sy0 / k as f32).floor() as i32).clamp(0, b.h - 1);
+        let x1 = ((sx1 / k as f32).ceil() as i32).clamp(x0 + 1, b.w);
+        let y1 = ((sy1 / k as f32).ceil() as i32).clamp(y0 + 1, b.h);
+        unsafe {
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
+                dpiX: 96.0,
+                dpiY: 96.0,
+            };
+            let off = ((y0 * b.w + x0) * 4) as usize;
+            let Ok(bmp) = self.rt.CreateBitmap(
+                D2D_SIZE_U { width: (x1 - x0) as u32, height: (y1 - y0) as u32 },
+                Some(b.bgra[off..].as_ptr() as *const _),
+                (b.w * 4) as u32,
+                &props,
+            ) else {
+                return;
+            };
+            // Back to logical units of this surface.
+            let dest = D2D_RECT_F {
+                left: ((b.x + x0 * k - ox) as f32) / s,
+                top: ((b.y + y0 * k - oy) as f32) / s,
+                right: ((b.x + x1 * k - ox) as f32) / s,
+                bottom: ((b.y + y1 * k - oy) as f32) / s,
+            };
+            let clip = self.push_clip_rrect((x, y, w, h), r);
+            self.rt.DrawBitmap(&bmp, Some(&dest), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+            if clip.is_some() {
+                self.pop_clip();
+            }
+        }
+    }
+
+    /// Draws a shell icon into the given square.
+    pub fn image(&self, icon: &nonet_core::icon::Icon, (x, y, w, h): Rect) {
+        unsafe {
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0,
+                dpiY: 96.0,
+            };
+            let Ok(bmp) = self.rt.CreateBitmap(D2D_SIZE_U { width: icon.w, height: icon.h }, Some(icon.bgra.as_ptr() as *const _), icon.w * 4, &props) else {
+                return;
+            };
+            let dest = D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h };
+            self.rt.DrawBitmap(&bmp, Some(&dest), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+        }
+    }
+
+    /// The real icon of a target when the shell has one, otherwise the letter tile.
+    pub fn app_icon(&self, kind: nonet_core::Kind, target: &str, name: &str, x: f32, y: f32, size: f32) {
+        match crate::appicon::get(kind, target) {
+            Some(i) => self.image(&i, (x, y, size, size)),
+            None => self.tile(name, x, y, size),
+        }
     }
 
     /// Letter tile used in place of an app icon.

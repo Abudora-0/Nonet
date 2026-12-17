@@ -1,11 +1,20 @@
 import { Theme } from "theme.slint";
 import { Icon, NSwitch, QuietButton, PrimaryButton, LinkButton, IconButton, Field, SettingRow, Tile } from "widgets.slint";
 
+export struct ThemeCard {
+    name: string,
+    swatch: color,
+    accent: color,
+    line: color,
+}
+
 export struct PinRow {
     name: string,
     target: string,
     letter: string,
     tint: color,
+    icon: image,
+    has-icon: bool,
 }
 
 // Everything the simple pages show and change. Rust fills it in and reacts to the callbacks.
@@ -23,7 +32,12 @@ export global Settings {
     in property <int> max-image-mb;
     in property <int> recent-count;
     in property <int> codes-run-on;
+    in property <int> numpad-mode;
+    in property <int> numpad-wait-ms;
+    in-out property <bool> touchpad-tap;
     in property <int> theme-choice;
+    in property <[ThemeCard]> themes;
+    in-out property <bool> glass;
     in property <string> hotkey;
     in property <string> everything-status;
     in property <bool> everything-ok;
@@ -76,7 +90,7 @@ component Section inherits Text {
     color: Theme.secondary;
 }
 
-component Segmented inherits Rectangle {
+export component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback picked(int);
@@ -92,13 +106,17 @@ component Segmented inherits Rectangle {
             border-radius: 3px;
             min-width: 76px;
             background: i == root.current ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.hover : transparent;
-            Text {
-                text: o;
-                font-size: 13px;
-                font-weight: i == root.current ? 600 : 400;
-                color: i == root.current ? Theme.accent : Theme.text;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: o;
+                    font-size: 13px;
+                    font-weight: i == root.current ? 600 : 400;
+                    color: i == root.current ? Theme.accent : Theme.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
             ta := TouchArea {
                 mouse-cursor: pointer;
@@ -108,7 +126,7 @@ component Segmented inherits Rectangle {
     }
 }
 
-component Stepper inherits Rectangle {
+export component Stepper inherits Rectangle {
     in property <int> value;
     in property <int> lo;
     in property <int> hi;
@@ -181,8 +199,13 @@ export component GeneralPage inherits VerticalLayout {
             }
             Rectangle { height: 8px; }
             Section { text: "Touchpad"; }
+            SettingRow {
+                title: "Three-finger tap opens the wheel";
+                help: "Works on precision touchpads. Tap with three fingers together, without moving.";
+                NSwitch { checked <=> Settings.touchpad-tap; toggled(v) => { Settings.set-bool("touchpad_tap", v); } }
+            }
             Note {
-                text: "To open the wheel with a three-finger tap: open Windows Settings, go to Bluetooth & devices, then Touchpad, then Advanced gestures. Set Three-finger tap to Custom shortcut and press Alt + ` (the hotkey below).";
+                text: "Windows runs its own action on that same tap, Search by default. To stop it, open Touchpad settings, go to Advanced gestures and set Three-finger tap to Nothing.";
             }
             HorizontalLayout {
                 alignment: start;
@@ -300,7 +323,7 @@ export component WheelPage inherits VerticalLayout {
                         help: p.target;
                         HorizontalLayout {
                             spacing: 8px;
-                            Tile { letter: p.letter; tint: p.tint; size: 28px; y: 0px; }
+                            Tile { letter: p.letter; tint: p.tint; icon: p.icon; has-icon: p.has-icon; size: 28px; y: 0px; }
                             IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-pinned(i); } }
                         }
                     }
@@ -411,14 +434,59 @@ export component AppearancePage inherits VerticalLayout {
             spacing: 8px;
             padding-right: 4px;
             alignment: start;
-            SettingRow {
-                title: "Theme";
-                help: "Applies to the wheel, the pop-ups and this window.";
-                Segmented {
-                    options: ["System", "Light", "Dark"];
-                    current: Settings.theme-choice;
-                    picked(i) => { Settings.set-int("theme", i); }
+            Section { text: "Theme"; }
+            Text {
+                text: "Applies to the wheel, the pop-ups and this window.";
+                font-size: 13px;
+                color: Theme.secondary;
+            }
+            Rectangle { height: 4px; }
+            Rectangle {
+                height: 202px;
+                for tc[i] in Settings.themes: Rectangle {
+                    x: mod(i, 4) * 134px;
+                    y: floor(i / 4) * 106px;
+                    width: 124px;
+                    height: 96px;
+                    border-radius: 8px;
+                    background: Theme.card;
+                    border-width: i == Settings.theme-choice ? 2px : 1px;
+                    border-color: i == Settings.theme-choice ? Theme.accent : tcta.has-hover ? Theme.secondary : Theme.border;
+                    Rectangle {
+                        x: 10px;
+                        y: 10px;
+                        width: parent.width - 20px;
+                        height: 52px;
+                        border-radius: 5px;
+                        background: tc.swatch;
+                        border-width: 1px;
+                        border-color: #80808040;
+                        Rectangle { x: 8px; y: 9px; width: 34px; height: 6px; border-radius: 3px; background: tc.line; opacity: 0.85; }
+                        Rectangle { x: 8px; y: 21px; width: 52px; height: 4px; border-radius: 2px; background: tc.line; opacity: 0.45; }
+                        Rectangle { x: 8px; y: 31px; width: 28px; height: 4px; border-radius: 2px; background: tc.line; opacity: 0.45; }
+                        Rectangle { x: parent.width - 28px; y: parent.height - 16px; width: 20px; height: 8px; border-radius: 4px; background: tc.accent; }
+                    }
+                    Text {
+                        x: 10px;
+                        y: 68px;
+                        width: parent.width - 20px;
+                        text: tc.name;
+                        font-size: 13px;
+                        font-weight: i == Settings.theme-choice ? 600 : 400;
+                        color: Theme.text;
+                    }
+                    tcta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Settings.set-int("theme", i); }
+                    }
                 }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Look"; }
+            SettingRow {
+                title: "Liquid glass";
+                help: "A frosted, see-through wheel and pop-ups. The screen behind is blurred once when they open, so nothing runs while idle.";
+                NSwitch { checked <=> Settings.glass; toggled(v) => { Settings.set-bool("glass", v); } }
             }
         }
     }

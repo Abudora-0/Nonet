@@ -53,8 +53,12 @@ pub struct General {
 #[serde(default)]
 pub struct Numpad {
     pub enabled: bool,
-    /// 0 released before this many ms types a normal 0.
+    /// 0 released before this many ms counts as a tap.
     pub hold_ms: u32,
+    /// "hold" (hold 0, type, release), "tap" (tap 0, then type) or "either".
+    pub mode: String,
+    /// Pause after a tap or a digit before the code runs, in tap mode.
+    pub wait_ms: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -66,6 +70,8 @@ pub struct Wheel {
     pub middle_instant: bool,
     pub hotkey_enabled: bool,
     pub hotkey: String,
+    /// Three-finger tap on a precision touchpad opens the wheel.
+    pub touchpad_tap: bool,
     pub excluded_apps: Vec<String>,
     /// Opened by hold: releasing over a slice selects it.
     pub hold_release_selects: bool,
@@ -99,8 +105,10 @@ pub struct Shelf {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
-    /// "system", "light" or "dark"
+    /// One of the ids in `theme::THEMES`.
     pub theme: String,
+    /// Frosted glass look for the wheel and pop-ups.
+    pub glass: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -126,7 +134,7 @@ impl Default for General {
 }
 impl Default for Numpad {
     fn default() -> Self {
-        Self { enabled: true, hold_ms: 150 }
+        Self { enabled: true, hold_ms: 150, mode: "either".into(), wait_ms: 700 }
     }
 }
 impl Default for Wheel {
@@ -137,6 +145,7 @@ impl Default for Wheel {
             middle_instant: false,
             hotkey_enabled: true,
             hotkey: "Alt+`".into(),
+            touchpad_tap: true,
             excluded_apps: Vec::new(),
             hold_release_selects: true,
             hotkey_click_selects: true,
@@ -161,7 +170,7 @@ impl Default for Shelf {
 }
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "system".into() }
+        Self { theme: "system".into(), glass: false }
     }
 }
 
@@ -182,6 +191,8 @@ impl Config {
         let mut cfg: Config = toml::from_str(text).unwrap_or_default();
         cfg.shortcuts.retain(|s| crate::codes::is_valid(&s.code));
         cfg.numpad.hold_ms = cfg.numpad.hold_ms.clamp(50, 600);
+        cfg.numpad.wait_ms = cfg.numpad.wait_ms.clamp(300, 2000);
+        cfg.appearance.theme = crate::theme::normalize(&cfg.appearance.theme).into();
         cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
         cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
         cfg

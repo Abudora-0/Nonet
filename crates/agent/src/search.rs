@@ -1,7 +1,6 @@
 //! Search panel. Before you type it lists recent files; after that it asks voidtools Everything
 //! when it is running, and filters the recents when it is not.
 
-use crate::icons;
 use crate::panel::{Content, IconSpec, Row};
 use crate::util::{from_wide, pcwstr, wide};
 use nonet_core::Config;
@@ -48,7 +47,7 @@ fn parent_of(path: &str) -> String {
 
 fn row(h: &Hit) -> Row {
     Row {
-        icon: IconSpec::Glyph(if h.dir { icons::FOLDER } else { icons::FILE }),
+        icon: IconSpec::file(&h.path, h.dir),
         title: name_of(&h.path),
         sub: parent_of(&h.path),
         right: String::new(),

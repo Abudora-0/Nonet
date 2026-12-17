@@ -53,12 +53,20 @@ export component Keycap inherits Rectangle {
 export component Tile inherits Rectangle {
     in property <string> letter;
     in property <color> tint;
+    in property <image> icon;
+    in property <bool> has-icon: false;
     in property <length> size: 32px;
     width: size;
     height: size;
     border-radius: 6px;
-    background: tint;
-    Text {
+    background: root.has-icon ? transparent : tint;
+    if root.has-icon: Image {
+        source: root.icon;
+        width: parent.width;
+        height: parent.height;
+        image-fit: contain;
+    }
+    if !root.has-icon: Text {
         text: root.letter;
         font-family: Theme.font;
         font-size: root.size * 0.45;
@@ -215,6 +223,7 @@ export component Field inherits Rectangle {
             y: (root.height - self.height) / 2;
         }
         Rectangle {
+            clip: true;
             input := TextInput {
                 text <=> root.text;
                 read-only: root.read-only;
@@ -223,11 +232,22 @@ export component Field inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
                 single-line: true;
+                visible: !root.read-only;
                 width: parent.width;
                 height: parent.height;
                 selection-background-color: Theme.accent.with-alpha(0.35);
                 edited => { root.edited(self.text); }
                 accepted => { root.accepted(); }
+            }
+            if root.read-only && root.text != "": Text {
+                text: root.text;
+                font-family: Theme.font;
+                font-size: 14px;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
             }
             if root.text == "" && root.placeholder != "": Text {
                 text: root.placeholder;

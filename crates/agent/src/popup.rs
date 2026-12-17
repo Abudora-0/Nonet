@@ -19,9 +19,18 @@ const LIST_W: f32 = 500.0;
 const MSG_W: f32 = 360.0;
 const MAX_ROWS: usize = 8;
 
+/// True when launch codes are typed after tapping 0, so the texts do not talk about holding it.
+pub static TAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn tap() -> bool {
+    TAP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct Row {
     pub code: String,
     pub name: String,
+    pub kind: nonet_core::Kind,
+    pub target: String,
     pub selected: bool,
 }
 
@@ -36,7 +45,7 @@ pub fn build(shortcuts: &[Shortcut], typed: &str) -> Model {
     let rows: Vec<Row> = all
         .iter()
         .take(MAX_ROWS)
-        .map(|s| Row { code: s.code.clone(), name: s.name.clone(), selected: !typed.is_empty() && s.code == typed })
+        .map(|s| Row { code: s.code.clone(), name: s.name.clone(), kind: s.kind, target: s.target.clone(), selected: !typed.is_empty() && s.code == typed })
         .collect();
     let exact = all.iter().find(|s| s.code == typed);
     let longer = all.iter().find(|s| s.code.len() > typed.len());
@@ -44,13 +53,13 @@ pub fn build(shortcuts: &[Shortcut], typed: &str) -> Model {
     let (footer, footer_error) = if shortcuts.is_empty() {
         ("No shortcuts yet. Add some in Nonet settings.".to_string(), false)
     } else if typed.is_empty() {
-        (format!("Keep holding and type a code. Esc to cancel.{more}"), false)
+        (format!("{} Esc to cancel.{more}", if tap() { "Type a code." } else { "Keep holding and type a code." }), false)
     } else if total == 0 {
         (format!("No shortcut starts with {typed}. Backspace removes a digit."), true)
     } else if let (Some(e), Some(l)) = (exact, longer) {
-        (format!("Release 0 for {}, or type {} for {}. Backspace removes a digit.", e.name, &l.code[typed.len()..], l.name), false)
+        (format!("{} for {}, or type {} for {}. Backspace removes a digit.", if tap() { "Pause or press Enter" } else { "Release 0" }, e.name, &l.code[typed.len()..], l.name), false)
     } else if let Some(e) = exact {
-        (format!("Release 0 to open {}. Backspace removes a digit.", e.name), false)
+        (format!("{} to open {}. Backspace removes a digit.", if tap() { "Pause or press Enter" } else { "Release 0" }, e.name), false)
     } else {
         (format!("Keep typing to narrow it down. Esc to cancel.{more}"), false)
     };
@@ -71,7 +80,7 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
     let (pw, ph) = m.size();
     let rect = (MARGIN, MARGIN, pw, ph);
     c.shadow(Shadow::RRect(rect, 8.0), 12.0, 32.0, 0.20);
-    c.fill_rrect(rect, 8.0, Rgba(p.surface.0, alpha));
+    c.panel_fill(rect, 8.0, alpha);
     let clip = c.push_clip_rrect(rect, 8.0);
     match m {
         Model::List { typed, rows, footer, footer_error } => {
@@ -84,7 +93,12 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
                 c.keycap(&d.to_string(), (x, y0 + 16.0, 32.0, 34.0), 14.0, p.keycap_edge, 1.0);
                 x += 40.0;
             }
-            let label = if typed.is_empty() { "Holding 0".to_string() } else { format!("Holding 0, typed {typed}") };
+            let label = match (tap(), typed.is_empty()) {
+                (true, true) => "Type a code".to_string(),
+                (true, false) => format!("Typed {typed}"),
+                (false, true) => "Holding 0".to_string(),
+                (false, false) => format!("Holding 0, typed {typed}"),
+            };
             c.text(&label, (x + 0.0, y0 + 16.0, 300.0, 34.0), 13.0, 400, p.secondary, Align::Left);
 
             // Rows.
@@ -104,11 +118,11 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
                     c.keycap(&d.to_string(), (kx, y + 7.0, 28.0, 30.0), 13.0, p.keycap_edge, dim);
                     kx += 32.0;
                 }
-                c.tile(&r.name, rx + 12.0 + 92.0 + 12.0, y + 8.0, 28.0);
+                c.app_icon(r.kind, &r.target, &r.name, rx + 12.0 + 92.0 + 12.0, y + 8.0, 28.0);
                 let nx = rx + 12.0 + 92.0 + 12.0 + 28.0 + 12.0;
                 c.text(&r.name, (nx, y, pw - 16.0 - (nx - rx) - 140.0, 44.0), 14.0, 400, p.text, Align::Left);
                 if r.selected {
-                    c.text("Release 0 to open", (x0 + pw - 8.0 - 12.0 - 130.0, y, 130.0, 44.0), 12.0, 400, p.secondary, Align::Right);
+                    c.text(if tap() { "Enter to open" } else { "Release 0 to open" }, (x0 + pw - 8.0 - 12.0 - 130.0, y, 130.0, 44.0), 12.0, 400, p.secondary, Align::Right);
                 }
                 y += 44.0;
             }
@@ -145,6 +159,14 @@ struct Live {
 
 thread_local! {
     static POPUP: RefCell<Option<Live>> = const { RefCell::new(None) };
+    // The digits of the list on screen, so it can be drawn again when an icon arrives.
+    static SHOWN: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub fn repaint(cfg: &nonet_core::Config) {
+    if let Some(typed) = SHOWN.with(|s| s.borrow().clone()) {
+        show(cfg, &typed);
+    }
 }
 
 fn monitor_info(pt: POINT) -> (RECT, f32) {
@@ -193,10 +215,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
-fn open_live(dark: bool) -> Option<Live> {
+fn open_live(cfg: &nonet_core::Config) -> Option<Live> {
     ensure_class();
     let (work, scale) = cursor_monitor();
-    let gfx = Gfx::new(dark, scale).ok()?;
+    if cfg.appearance.glass {
+        crate::glass::ensure(crate::glass::around_popup(work, scale));
+    }
+    let gfx = Gfx::for_config(cfg, scale).ok()?;
     let hwnd = unsafe {
         let inst = GetModuleHandleW(None).ok()?;
         CreateWindowExW(
@@ -226,31 +251,25 @@ fn render(live: &Live, model: &Model) {
     let (lw, lh) = (pw + MARGIN * 2.0, ph + MARGIN * 2.0);
     let Ok(surface) = Surface::new(&live.gfx, lw, lh) else { return };
     let alpha = if live.gfx.pal.dark { 0.96 } else { 0.97 };
-    let _ = surface.draw(&live.gfx, |c| paint(c, model, alpha));
     let s = live.gfx.scale;
     let x = live.left_center - (surface.w / 2);
     let y = live.top - (MARGIN * s) as i32;
+    live.gfx.origin.set((x, y));
+    let _ = surface.draw(&live.gfx, |c| paint(c, model, alpha));
     surface.present(live.hwnd, x, y);
     unsafe {
         let _ = ShowWindow(live.hwnd, SW_SHOWNOACTIVATE);
     }
 }
 
-fn is_dark(cfg: &nonet_core::Config) -> bool {
-    match cfg.appearance.theme.as_str() {
-        "dark" => true,
-        "light" => false,
-        _ => system_is_dark(),
-    }
-}
-
 /// Shows or refreshes the list for the typed digits.
 pub fn show(cfg: &nonet_core::Config, typed: &str) {
+    SHOWN.with(|s| *s.borrow_mut() = Some(typed.to_string()));
     let model = build(&cfg.shortcuts, typed);
     POPUP.with(|p| {
         let mut p = p.borrow_mut();
         if p.is_none() {
-            *p = open_live(is_dark(cfg));
+            *p = open_live(cfg);
         }
         if let Some(live) = p.as_ref() {
             render(live, &model);
@@ -259,11 +278,12 @@ pub fn show(cfg: &nonet_core::Config, typed: &str) {
 }
 
 pub fn show_message(cfg: &nonet_core::Config, typed: &str, title: &str, sub: &str) {
+    SHOWN.with(|s| *s.borrow_mut() = None);
     let model = Model::Message { typed: typed.to_string(), title: title.to_string(), sub: sub.to_string() };
     POPUP.with(|p| {
         let mut p = p.borrow_mut();
         if p.is_none() {
-            *p = open_live(is_dark(cfg));
+            *p = open_live(cfg);
         }
         if let Some(live) = p.as_ref() {
             render(live, &model);
@@ -275,6 +295,11 @@ pub fn show_message(cfg: &nonet_core::Config, typed: &str, title: &str, sub: &st
 }
 
 pub fn hide() {
+    SHOWN.with(|s| *s.borrow_mut() = None);
+    if !crate::wheel::is_open() {
+        crate::glass::release();
+        crate::appicon::clear();
+    }
     POPUP.with(|p| {
         if let Some(live) = p.borrow_mut().take() {
             unsafe {
@@ -299,8 +324,8 @@ pub fn sample_shortcuts() -> Vec<Shortcut> {
     ]
 }
 
-pub fn preview(path: &str, typed: &str, dark: bool, scale: f32, message: bool) -> windows::core::Result<()> {
-    let g = Gfx::new(dark, scale)?;
+pub fn preview(path: &str, typed: &str, pal: nonet_core::theme::Palette, scale: f32, message: bool) -> windows::core::Result<()> {
+    let g = Gfx::with_palette(pal, scale)?;
     let model = if message {
         Model::Message { typed: typed.to_string(), title: format!("No shortcut for {typed}"), sub: "Nothing was run.".into() }
     } else {
@@ -309,10 +334,10 @@ pub fn preview(path: &str, typed: &str, dark: bool, scale: f32, message: bool) -
     let (pw, ph) = model.size();
     let (lw, lh) = (pw + MARGIN * 2.0, ph + MARGIN * 2.0);
     let _ = wide;
-    let bg_dark = dark;
+    let bg_dark = pal.dark;
     render_png(&g, lw, lh, path, |c| {
         // Opaque backdrop like the design board so the translucent surface reads correctly.
         c.fill_rect((0.0, 0.0, lw, lh), Rgba::solid(if bg_dark { 0x202024 } else { 0xD6D6DA }));
-        paint(c, &model, if dark { 0.96 } else { 0.97 });
+        paint(c, &model, if pal.dark { 0.96 } else { 0.97 });
     })
 }

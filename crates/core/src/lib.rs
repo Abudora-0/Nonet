@@ -2,6 +2,7 @@
 
 pub mod codes;
 pub mod config;
+pub mod icon;
 pub mod paths;
 pub mod theme;
 

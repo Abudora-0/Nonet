@@ -70,8 +70,18 @@ impl Kind {
 }
 
 pub enum IconSpec {
-    Tile(String),
+    /// A real shell icon, with the letter tile as the fallback.
+    Shell { kind: nonet_core::Kind, target: String, name: String },
     Glyph(&'static [&'static str]),
+}
+
+impl IconSpec {
+    /// The shell icon of a file or folder, with the matching glyph kept as the fallback tile.
+    pub fn file(path: &str, dir: bool) -> IconSpec {
+        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let kind = if dir { nonet_core::Kind::Folder } else { nonet_core::Kind::File };
+        IconSpec::Shell { kind, target: path.to_string(), name }
+    }
 }
 
 pub struct Row {
@@ -203,7 +213,7 @@ fn apps_content(cfg: &Config) -> Content {
     let rows = cfg
         .pinned
         .iter()
-        .map(|a| Row { icon: IconSpec::Tile(a.name.clone()), title: a.name.clone(), sub: a.target.clone(), right: String::new(), removable: false })
+        .map(|a| Row { icon: IconSpec::Shell { kind: nonet_core::Kind::App, target: a.target.clone(), name: a.name.clone() }, title: a.name.clone(), sub: a.target.clone(), right: String::new(), removable: false })
         .collect();
     Content {
         title: "Apps".into(),
@@ -240,7 +250,7 @@ pub fn open(kind: Kind, cfg: &Config) {
     let Some(anchor) = wheel::disc_rect() else { return };
     ensure_class();
     let scale = wheel::scale();
-    let Ok(gfx) = Gfx::new(cfg.appearance.theme == "dark" || (cfg.appearance.theme != "light" && system_is_dark()), scale) else {
+    let Ok(gfx) = Gfx::for_config(cfg, scale) else {
         return;
     };
     let hwnd = unsafe {
@@ -310,6 +320,11 @@ pub fn close() {
     }
 }
 
+/// Draws the open panel again, for example when an icon has arrived.
+pub fn repaint() {
+    with_live(|l| render(l));
+}
+
 pub fn is_open() -> bool {
     OPEN.load(Relaxed)
 }
@@ -319,7 +334,6 @@ fn render(live: &mut Live) {
     let s = live.gfx.scale;
     let Ok(surface) = Surface::new(&live.gfx, cw + MARGIN * 2.0, ch + MARGIN * 2.0) else { return };
     let (sel, top) = (live.sel, live.top);
-    let _ = surface.draw(&live.gfx, |c| paint(c, &live.content, &live.query, cw, ch, sel, top));
 
     let (cx, cy, r) = live.anchor;
     let (work, _) = crate::popup::cursor_monitor();
@@ -334,6 +348,8 @@ fn render(live: &mut Live) {
     live.pos = (x, y);
     live.size = (card_w, card_h);
     let m = (MARGIN * s) as i32;
+    live.gfx.origin.set((x - m, y - m));
+    let _ = surface.draw(&live.gfx, |c| paint(c, &live.content, &live.query, cw, ch, sel, top));
     surface.present(live.hwnd, x - m, y - m);
     unsafe {
         let _ = ShowWindow(live.hwnd, SW_SHOWNOACTIVATE);
@@ -354,7 +370,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
     let (x0, y0) = (MARGIN, MARGIN);
     let rect = (x0, y0, w, h);
     c.shadow(Shadow::RRect(rect, 8.0), 12.0, 32.0, 0.20);
-    c.fill_rrect(rect, 8.0, Rgba(p.surface.0, if p.dark { 0.96 } else { 0.97 }));
+    c.panel_fill(rect, 8.0, if p.dark { 0.96 } else { 0.97 });
     let clip = c.push_clip_rrect(rect, 8.0);
 
     // Header: a search box, or the panel title.
@@ -416,7 +432,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
             let ix = x0 + 20.0;
             let iy = y + (ROW_H - 32.0) / 2.0;
             match &row.icon {
-                IconSpec::Tile(name) => c.tile(name, ix, iy, 32.0),
+                IconSpec::Shell { kind, target, name } => c.app_icon(*kind, target, name, ix, iy, 32.0),
                 IconSpec::Glyph(g) => {
                     c.fill_rrect((ix, iy, 32.0, 32.0), 6.0, p.hover);
                     c.icon(g, ix + 6.0, iy + 6.0, 20.0, p.text, 1.5);
@@ -680,8 +696,8 @@ fn save_note(text: &str) {
 }
 
 /// `nonet --preview search|clipboard out.png [--dark] [--scale 1] [--hover 1]`
-pub fn preview(path: &str, kind: &str, dark: bool, scale: f32, sel: usize) -> windows::core::Result<()> {
-    let g = Gfx::new(dark, scale)?;
+pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f32, sel: usize) -> windows::core::Result<()> {
+    let g = Gfx::with_palette(pal, scale)?;
     let file = |n: &str, d: &str, dir: bool| Row {
         icon: IconSpec::Glyph(if dir { crate::icons::FOLDER } else { crate::icons::FILE }),
         title: n.into(),
@@ -709,7 +725,7 @@ pub fn preview(path: &str, kind: &str, dark: bool, scale: f32, sel: usize) -> wi
     } else if kind == "apps" {
         let mut c = Content { title: "Apps".into(), meta: "3 pinned".into(), footer: "Click or press Enter to open.".into(), ..Default::default() };
         for (n, t) in [("Visual Studio Code", "C:\\Program Files\\Microsoft VS Code\\Code.exe"), ("Chrome", "chrome.exe"), ("Notepad", "notepad.exe")] {
-            c.rows.push(Row { icon: IconSpec::Tile(n.into()), title: n.into(), sub: t.into(), right: String::new(), removable: false });
+            c.rows.push(Row { icon: IconSpec::Shell { kind: nonet_core::Kind::App, target: t.into(), name: n.into() }, title: n.into(), sub: t.into(), right: String::new(), removable: false });
         }
         (c, "")
     } else if kind == "search" {
@@ -749,7 +765,7 @@ pub fn preview(path: &str, kind: &str, dark: bool, scale: f32, sel: usize) -> wi
     let (cw, ch) = card_size(&ct);
     let (lw, lh) = (cw + MARGIN * 2.0, ch + MARGIN * 2.0);
     render_png(&g, lw, lh, path, |c| {
-        c.fill_rect((0.0, 0.0, lw, lh), Rgba::solid(if dark { 0x202024 } else { 0xD6D6DA }));
+        c.fill_rect((0.0, 0.0, lw, lh), Rgba::solid(if pal.dark { 0x202024 } else { 0xD6D6DA }));
         paint(c, &ct, query, cw, ch, sel, 0);
     })
 }

@@ -95,7 +95,7 @@ pub fn content(_cfg: &Config) -> Content {
                 let path = Path::new(p);
                 let missing = !path.exists();
                 Row {
-                    icon: IconSpec::Glyph(if path.is_dir() { crate::icons::FOLDER } else { crate::icons::FILE }),
+                    icon: IconSpec::file(p, path.is_dir()),
                     title: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone()),
                     sub: if missing { "Missing, it was moved or deleted".into() } else { path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() },
                     right: String::new(),

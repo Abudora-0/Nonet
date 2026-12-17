@@ -28,6 +28,12 @@ pub struct Palette {
     pub ok: Rgba,
     pub error: Rgba,
     pub folder: Rgba,
+    // Settings window surfaces.
+    pub bg: Rgba,
+    pub card: Rgba,
+    pub card_alt: Rgba,
+    pub field: Rgba,
+    pub on_accent: Rgba,
 }
 
 pub const LIGHT: Palette = Palette {
@@ -44,6 +50,11 @@ pub const LIGHT: Palette = Palette {
     ok: Rgba::solid(0x0F6B0F),
     error: Rgba::solid(0xB3261E),
     folder: Rgba::solid(0x9A6B00),
+    bg: Rgba::solid(0xF3F3F3),
+    card: Rgba::solid(0xFFFFFF),
+    card_alt: Rgba::solid(0xFBFBFB),
+    field: Rgba::solid(0xFFFFFF),
+    on_accent: Rgba::solid(0xFFFFFF),
 };
 
 pub const DARK: Palette = Palette {
@@ -60,10 +71,75 @@ pub const DARK: Palette = Palette {
     ok: Rgba::solid(0x6CCB5F),
     error: Rgba::solid(0xFF99A4),
     folder: Rgba::solid(0xE0B04A),
+    bg: Rgba::solid(0x202020),
+    card: Rgba::solid(0x2B2B2B),
+    card_alt: Rgba::solid(0x272727),
+    field: Rgba(0xFFFFFF, 0.06),
+    on_accent: Rgba::solid(0x1A1A1A),
 };
 
 pub fn palette(dark: bool) -> Palette {
     if dark { DARK } else { LIGHT }
+}
+
+/// A theme as listed in the settings: its id, its name and the two swatch colors.
+pub struct ThemeInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub swatch: u32,
+    pub accent: u32,
+}
+
+pub const THEMES: [ThemeInfo; 8] = [
+    ThemeInfo { id: "system", name: "System", swatch: 0x808080, accent: 0x5B3FC4 },
+    ThemeInfo { id: "light", name: "Light", swatch: 0xF3F3F3, accent: 0x5B3FC4 },
+    ThemeInfo { id: "dark", name: "Dark", swatch: 0x202020, accent: 0xB9A6FF },
+    ThemeInfo { id: "midnight", name: "Midnight", swatch: 0x101828, accent: 0x7AA2FF },
+    ThemeInfo { id: "forest", name: "Forest", swatch: 0x14201A, accent: 0x6CCB8F },
+    ThemeInfo { id: "ember", name: "Ember", swatch: 0x261B17, accent: 0xFF9F6B },
+    ThemeInfo { id: "rose", name: "Rose", swatch: 0xFAF1F4, accent: 0xC2255C },
+    ThemeInfo { id: "ocean", name: "Ocean", swatch: 0xEEF6FA, accent: 0x0B6FA4 },
+];
+
+pub fn theme_index(id: &str) -> usize {
+    THEMES.iter().position(|t| t.id == id).unwrap_or(0)
+}
+
+/// Unknown ids fall back to following Windows.
+pub fn normalize(id: &str) -> &'static str {
+    THEMES[theme_index(id)].id
+}
+
+/// A custom theme: dark or light base with its own tints and accent.
+#[allow(clippy::too_many_arguments)]
+fn tinted(base: Palette, bg: u32, card: u32, card_alt: u32, surface: u32, solid: u32, footer: u32, text: u32, secondary: u32, accent: u32, on_accent: u32) -> Palette {
+    Palette {
+        surface: Rgba(surface, base.surface.1),
+        solid: Rgba::solid(solid),
+        footer: Rgba::solid(footer),
+        text: Rgba::solid(text),
+        secondary: Rgba::solid(secondary),
+        accent: Rgba::solid(accent),
+        bg: Rgba::solid(bg),
+        card: Rgba::solid(card),
+        card_alt: Rgba::solid(card_alt),
+        on_accent: Rgba::solid(on_accent),
+        ..base
+    }
+}
+
+/// The palette for a theme id. `system_dark` decides what "system" means right now.
+pub fn resolve(id: &str, system_dark: bool) -> Palette {
+    match id {
+        "light" => LIGHT,
+        "dark" => DARK,
+        "midnight" => tinted(DARK, 0x0E1424, 0x172036, 0x131B2E, 0x141B2D, 0x1B2540, 0x10162A, 0xE8EDFF, 0xA9B4D6, 0x7AA2FF, 0x0B1226),
+        "forest" => tinted(DARK, 0x101A15, 0x19271F, 0x15211A, 0x15221B, 0x1C2D23, 0x111C16, 0xE6F2EA, 0xA9C2B1, 0x6CCB8F, 0x0B1A12),
+        "ember" => tinted(DARK, 0x1E1512, 0x2D211C, 0x281D18, 0x2A1E1A, 0x35261F, 0x231915, 0xFFF1E8, 0xD3B8A8, 0xFF9F6B, 0x2A1408),
+        "rose" => tinted(LIGHT, 0xF8EEF1, 0xFFFFFF, 0xFDF8F9, 0xFBF4F6, 0xFFFFFF, 0xF3E8EC, 0x2A1A20, 0x6B5560, 0xC2255C, 0xFFFFFF),
+        "ocean" => tinted(LIGHT, 0xEAF3F8, 0xFFFFFF, 0xF8FBFD, 0xF2F8FB, 0xFFFFFF, 0xE6F0F5, 0x12232D, 0x4E6572, 0x0B6FA4, 0xFFFFFF),
+        _ => palette(system_dark),
+    }
 }
 
 /// Letter tile colors, picked by a stable hash of the name.
@@ -101,3 +177,44 @@ pub const SLICES: [(&str, &str); 8] = [
     ("Shelf", "Move files"),
     ("Quick note", "Jot one line"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_listed_theme_resolves() {
+        for t in THEMES.iter() {
+            let p = resolve(t.id, false);
+            if t.id != "system" && t.id != "light" && t.id != "dark" {
+                assert_eq!(p.accent.0, t.accent, "{}", t.id);
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_ids_follow_the_system() {
+        assert_eq!(normalize("nope"), "system");
+        assert!(resolve("nope", true).dark);
+        assert!(!resolve("nope", false).dark);
+    }
+
+    #[test]
+    fn accents_keep_readable_contrast_on_their_surface() {
+        fn lum(c: u32) -> f32 {
+            let f = |v: u32| {
+                let x = v as f32 / 255.0;
+                if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * f(c >> 16 & 255) + 0.7152 * f(c >> 8 & 255) + 0.0722 * f(c & 255)
+        }
+        for t in THEMES.iter() {
+            let p = resolve(t.id, false);
+            let (a, b) = (lum(p.accent.0), lum(p.card.0));
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(ratio >= 3.0, "{} accent contrast {ratio}", t.id);
+            let (a, b) = (lum(p.text.0), lum(p.card.0));
+            assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 7.0, "{} text contrast", t.id);
+        }
+    }
+}

@@ -66,6 +66,8 @@ export component AppWindow inherits Window {
     in property <bool> can-save;
     in property <string> tile-letter: "?";
     in property <color> tile-tint: #5F5F5F;
+    in property <image> tile-icon;
+    in property <bool> tile-has-icon: false;
     callback toggle-enabled(bool);
     callback filter-changed(string);
     callback edit(int);
@@ -119,6 +121,8 @@ export component AppWindow inherits Window {
                     can-save: root.can-save;
                     tile-letter: root.tile-letter;
                     tile-tint: root.tile-tint;
+                    tile-icon: root.tile-icon;
+                    tile-has-icon: root.tile-has-icon;
                     toggle-enabled(v) => { root.toggle-enabled(v); }
                     filter-changed(t) => { root.filter-changed(t); }
                     edit(i) => { root.edit(i); }

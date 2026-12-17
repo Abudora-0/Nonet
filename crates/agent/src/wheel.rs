@@ -2,6 +2,7 @@
 //! The window exists only while the wheel is open.
 
 use crate::gfx::*;
+use crate::glass;
 use crate::icons;
 use crate::popup;
 use nonet_core::theme::{self, Rgba, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLICES, WHEEL_DIAMETER};
@@ -103,7 +104,7 @@ pub fn paint(c: &Canvas, v: &View) {
     let (cx, cy) = (WIN / 2.0, WIN / 2.0);
     let r = WHEEL_DIAMETER / 2.0;
     c.shadow(Shadow::Circle(cx, cy, r), 12.0, 32.0, 0.20);
-    c.fill_circle(cx, cy, r, p.surface);
+    c.panel_fill((cx - r, cy - r, r * 2.0, r * 2.0), r, p.surface.1);
     c.stroke_circle(cx, cy, r, p.border, 1.0);
 
     let lit = v.hover.or(v.selected);
@@ -183,17 +184,10 @@ pub fn is_open() -> bool {
     ACTIVE.load(Relaxed)
 }
 
-fn dark(cfg: &Config) -> bool {
-    match cfg.appearance.theme.as_str() {
-        "dark" => true,
-        "light" => false,
-        _ => system_is_dark(),
-    }
-}
-
 fn redraw(live: &Live) {
     let t = std::time::Instant::now();
     let Ok(surface) = Surface::new(&live.gfx, WIN, WIN) else { return };
+    live.gfx.origin.set((live.center.0 - surface.w / 2, live.center.1 - surface.h / 2));
     crate::trace!("redraw surface {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
     let view = View { hover: live.hover, selected: live.selected };
     let _ = surface.draw(&live.gfx, |c| paint(c, &view));
@@ -218,7 +212,10 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
         let cy = pt.y.clamp(work.top + half, (work.bottom - half).max(work.top + half));
 
         PREV_FG.with(|p| *p.borrow_mut() = GetForegroundWindow().0 as isize);
-        let Ok(gfx) = Gfx::new(dark(cfg), scale) else { return };
+        if cfg.appearance.glass {
+            glass::ensure(glass::around_wheel(work, cx, cy, scale));
+        }
+        let Ok(gfx) = Gfx::for_config(cfg, scale) else { return };
         crate::trace!("wheel gfx ready {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
         let Ok(inst) = GetModuleHandleW(None) else { return };
         let Ok(hwnd) = CreateWindowExW(
@@ -266,6 +263,8 @@ pub fn close() {
     HOVER.store(-1, Relaxed);
     crate::panel::close();
     popup::hide();
+    crate::glass::release();
+    crate::appicon::clear();
     if let Some(live) = WHEEL.with(|w| w.borrow_mut().take()) {
         crate::shelf::revoke_target(live.hwnd);
         unsafe {
@@ -342,10 +341,10 @@ pub fn activate(cfg: &Config, slice: usize) {
 }
 
 /// `nonet --preview wheel out.png [--hover 0] [--dark] [--scale 1]`
-pub fn preview(path: &str, hover: Option<usize>, dark: bool, scale: f32) -> windows::core::Result<()> {
-    let g = Gfx::new(dark, scale)?;
+pub fn preview(path: &str, hover: Option<usize>, pal: nonet_core::theme::Palette, scale: f32) -> windows::core::Result<()> {
+    let g = Gfx::with_palette(pal, scale)?;
     render_png(&g, WIN, WIN, path, |c| {
-        c.fill_rect((0.0, 0.0, WIN, WIN), Rgba::solid(if dark { 0x202024 } else { 0xD6D6DA }));
+        c.fill_rect((0.0, 0.0, WIN, WIN), Rgba::solid(if pal.dark { 0x202024 } else { 0xD6D6DA }));
         paint(c, &View { hover, selected: None });
     })?;
     let _ = theme::SLICES;

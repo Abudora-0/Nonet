@@ -16,6 +16,7 @@ pub const WM_PANEL_CLICK: u32 = WM_APP + 14; // lparam: screen point, packed
 pub const WM_PANEL_SCROLL: u32 = WM_APP + 15; // wparam: wheel delta as i16
 pub const WM_PANEL_CHAR: u32 = WM_APP + 16; // wparam: character
 pub const WM_PANEL_KEY: u32 = WM_APP + 17; // wparam: vk, lparam: 1 when Ctrl is held
+pub const WM_ICONS_READY: u32 = WM_APP + 18;
 
 pub const TIMER_NUMPAD_HOLD: usize = 1;
 pub const TIMER_MIDDLE_HOLD: usize = 2;

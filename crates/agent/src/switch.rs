@@ -75,7 +75,7 @@ pub fn content(query: &str) -> Content {
         .iter()
         .map(|w| {
             let app = w.exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
-            Row { icon: IconSpec::Tile(app.clone()), title: w.title.clone(), sub: app, right: String::new(), removable: false }
+            Row { icon: IconSpec::Shell { kind: nonet_core::Kind::App, target: w.exe.clone(), name: app.clone() }, title: w.title.clone(), sub: app, right: String::new(), removable: false }
         })
         .collect();
     Content {

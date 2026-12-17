@@ -24,7 +24,7 @@
   <img alt="No network calls" src="https://img.shields.io/badge/network-none-5B3FC4">
 </p>
 
-Nonet is a small Windows utility with two ways to open things. Hold the middle mouse button and a wheel appears under the pointer. Or hold 0 on the numpad, type a short code, and let go. The code opens an app, a folder, a file or a website.
+Nonet is a small Windows utility with two ways to open things. Hold the middle mouse button and a wheel appears under the pointer. Or tap 0 on the numpad and type a short code. The code opens an app, a folder, a file or a website.
 
 It is meant to feel like part of Windows and to run well on a budget laptop. The agent that does the work uses about 6 MB of memory while idle and no measurable CPU.
 
@@ -41,7 +41,7 @@ The landing page, with a working demo of the wheel and the numpad, is at [nonet-
 
 Hold the middle mouse button for 200 ms and the wheel opens. Move toward a slice and release to pick it. Release in the middle to cancel. A quick middle click still reaches the app under the pointer.
 
-If you have no middle button, press Alt + ` to open the same wheel and click a slice. The hotkey can be changed in settings. To use a three-finger touchpad tap instead, open Windows Settings, go to Bluetooth & devices, then Touchpad, then Advanced gestures, and set the tap to a custom shortcut that matches the hotkey.
+If you have no middle button, press Alt + ` to open the same wheel and click a slice. The hotkey can be changed in settings. On a precision touchpad, a three-finger tap opens the wheel too. Windows runs its own action on that tap (Search by default), so set Three-finger tap to Nothing under Touchpad, Advanced gestures.
 
 The eight slices run clockwise from the top:
 
@@ -60,7 +60,7 @@ Typing a numpad code while the wheel is open runs it when you release the button
 
 ### Numpad codes
 
-Hold 0, type one to three digits from 1 to 9, and release 0. That gives 819 possible codes. A pop-up narrows to the matching shortcuts as you type. A quick tap on 0 still types a 0. If you type a code nobody owns, a short message says so.
+Tap 0, then type one to three digits from 1 to 9. That gives 819 possible codes. A pop-up narrows to the matching shortcuts as you type. The code runs when you pause, press Enter, or type the third digit. You can also hold 0, type, and release it. A lone 0 still types a 0 after a short wait, and a number such as 1005 types normally. The settings let you pick tap only, hold only, or both, and set the pause.
 
 Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
 
@@ -118,7 +118,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 | `site` | The landing page. |
 | `tools` | End-to-end test scripts, the performance check and the icon generator. |
 
-Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
+The Appearance page has eight themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
 
 The end-to-end scripts in `tools` drive the real hooks with injected input and need an unlocked desktop, for example `powershell -STA -File tools\test-wheel.ps1`.
 

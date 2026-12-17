@@ -135,7 +135,10 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     }
 
     // Fast path: almost every key on the keyboard is not ours.
-    let ours = (VK_NUMPAD0..=0x69).contains(&vk) || vk == VK_BACK || vk == VK_ESCAPE;
+    let ours = (VK_NUMPAD0..=0x69).contains(&vk)
+        || vk == VK_BACK
+        || vk == VK_ESCAPE
+        || crate::numpad::BUSY.load(Relaxed);
     if !ours {
         return false;
     }
@@ -156,11 +159,12 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
             false
         };
         let out = a.numpad.on_key(key, allowed);
-        Some((out, a.hwnd, a.cfg.numpad.hold_ms))
+        crate::numpad::BUSY.store(!a.numpad.is_idle(), Relaxed);
+        Some((out, a.hwnd))
     });
     match result.flatten() {
-        Some((out, hwnd, hold_ms)) => {
-            exec(hwnd, hold_ms, out.acts);
+        Some((out, hwnd)) => {
+            exec(hwnd, out.acts);
             out.swallow
         }
         None => false,
@@ -365,13 +369,13 @@ fn send_middle_click() {
 }
 
 /// Carries out the side effects of the numpad state machine. Only posts, never sends.
-pub fn exec(hwnd: HWND, hold_ms: u32, acts: Vec<Act>) {
+pub fn exec(hwnd: HWND, acts: Vec<Act>) {
     for act in acts {
         unsafe {
             match act {
                 Act::Replay(keys) => send_keys(&keys),
-                Act::StartTimer => {
-                    SetTimer(Some(hwnd), TIMER_NUMPAD_HOLD, hold_ms, None);
+                Act::StartTimer(ms) => {
+                    SetTimer(Some(hwnd), TIMER_NUMPAD_HOLD, ms, None);
                     // Safety net in case the release of 0 is ever lost (e.g. secure desktop).
                     SetTimer(Some(hwnd), TIMER_NUMPAD_SAFETY, 60_000, None);
                 }

@@ -1,11 +1,47 @@
 //! The numpad launcher state machine. Pure logic: no Win32 calls, so it is unit tested.
 //!
-//! Hold numpad 0, type 1 to 3 digits (1-9), release 0 to run. A quick tap of 0, or a digit
-//! typed within `hold_ms` of pressing 0, replays the keys so normal typing keeps working.
+//! Two ways to start a code, depending on `Mode`:
+//! - hold: hold numpad 0, type 1 to 3 digits (1-9), release 0 to run;
+//! - tap: tap 0, then type the digits. The code runs after a short pause, on the third digit,
+//!   or on Enter.
+//!
+//! A tap of 0 that no digit follows, or a digit typed within `hold_ms` of pressing 0, replays
+//! the keys so normal typing keeps working. A 0 typed right after another numpad key is
+//! always a normal 0, so numbers like 1005 are left alone.
 
 pub const VK_BACK: u32 = 0x08;
 pub const VK_ESCAPE: u32 = 0x1B;
 pub const VK_NUMPAD0: u32 = 0x60;
+pub const VK_RETURN: u32 = 0x0D;
+
+/// A 0 pressed this soon after another numpad key is part of a number being typed.
+const NUMBER_GUARD_MS: u32 = 800;
+
+/// True while the machine is not idle, so the hook knows to look at every key.
+pub static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Hold,
+    Tap,
+    Either,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Mode {
+        match s {
+            "hold" => Mode::Hold,
+            "tap" => Mode::Tap,
+            _ => Mode::Either,
+        }
+    }
+    pub fn hold(self) -> bool {
+        self != Mode::Tap
+    }
+    pub fn tap(self) -> bool {
+        self != Mode::Hold
+    }
+}
 
 pub fn digit_of(vk: u32) -> Option<char> {
     (0x61..=0x69).contains(&vk).then(|| (b'0' + (vk - 0x60) as u8) as char)
@@ -18,6 +54,10 @@ pub enum Phase {
     Pending,
     /// Held long enough: keys are swallowed and the pop-up is showing.
     Command,
+    /// 0 was tapped and released; waiting a moment for the first digit.
+    Armed,
+    /// Digits are being typed after a tap (0 is up). A pause runs the code.
+    Typing,
     /// 0 was already typed as a normal key; ignore its release.
     Replayed,
     /// Esc was pressed in command mode; swallow until 0 is released.
@@ -28,7 +68,8 @@ pub enum Phase {
 pub enum Act {
     /// Keys to inject (vk, is_down).
     Replay(Vec<(u32, bool)>),
-    StartTimer,
+    /// (Re)start the numpad timer with this many ms.
+    StartTimer(u32),
     StopTimer,
     ShowPopup,
     UpdatePopup,
@@ -66,12 +107,30 @@ pub struct Numpad {
     pub phase: Phase,
     pub code: String,
     pub hold_ms: u32,
+    pub mode: Mode,
+    /// Pause after a tap or a digit before the code runs.
+    pub wait_ms: u32,
     t0: u32,
+    last_num: Option<u32>,
 }
 
 impl Numpad {
     pub fn new(hold_ms: u32) -> Self {
-        Numpad { phase: Phase::Idle, code: String::new(), hold_ms, t0: 0 }
+        Numpad { phase: Phase::Idle, code: String::new(), hold_ms, mode: Mode::Either, wait_ms: 700, t0: 0, last_num: None }
+    }
+
+    fn typing_number(&self, time: u32) -> bool {
+        self.last_num.is_some_and(|t| time.wrapping_sub(t) < NUMBER_GUARD_MS)
+    }
+
+    fn finish(&mut self) -> Out {
+        self.phase = Phase::Idle;
+        let code = std::mem::take(&mut self.code);
+        let mut acts = vec![Act::StopTimer, Act::HidePopup];
+        if !code.is_empty() {
+            acts.push(Act::Run(code));
+        }
+        Out::eat_with(acts)
     }
 
     pub fn is_idle(&self) -> bool {
@@ -93,19 +152,27 @@ impl Numpad {
         let digit = digit_of(k.vk);
         match self.phase {
             Phase::Idle => {
-                if is0 && k.down && allowed {
-                    self.phase = Phase::Pending;
-                    self.t0 = k.time;
-                    self.code.clear();
-                    Out::eat_with(vec![Act::StartTimer])
-                } else {
-                    Out::pass()
+                if k.down && (is0 || digit.is_some()) {
+                    let typing = self.typing_number(k.time);
+                    if is0 && allowed && !typing {
+                        self.phase = Phase::Pending;
+                        self.t0 = k.time;
+                        self.code.clear();
+                        return Out::eat_with(vec![Act::StartTimer(self.hold_ms)]);
+                    }
+                    self.last_num = Some(k.time);
                 }
+                Out::pass()
             }
             Phase::Pending => {
                 if is0 {
                     if k.down {
                         return Out::eat();
+                    }
+                    if self.mode.tap() {
+                        // Whether quick or long, wait for the digits that usually follow.
+                        self.phase = Phase::Armed;
+                        return Out::eat_with(vec![Act::StartTimer(self.wait_ms)]);
                     }
                     self.phase = Phase::Idle;
                     let mut acts = vec![Act::StopTimer];
@@ -117,6 +184,7 @@ impl Numpad {
                 }
                 if let (Some(d), true) = (digit, k.down) {
                     if self.quick(k) {
+                        self.last_num = Some(k.time);
                         self.phase = Phase::Replayed;
                         return Out::eat_with(vec![
                             Act::StopTimer,
@@ -133,6 +201,11 @@ impl Numpad {
                 if is0 {
                     if k.down {
                         return Out::eat();
+                    }
+                    if self.code.is_empty() && self.mode.tap() {
+                        // Held a little long, then let go: keep the pop-up for the digits.
+                        self.phase = Phase::Typing;
+                        return Out::eat_with(vec![Act::StartTimer(self.wait_ms)]);
                     }
                     self.phase = Phase::Idle;
                     let code = std::mem::take(&mut self.code);
@@ -165,6 +238,76 @@ impl Numpad {
                 }
                 Out::pass()
             }
+            Phase::Armed => {
+                if let (Some(d), true) = (digit, k.down) {
+                    self.phase = Phase::Typing;
+                    self.code.push(d);
+                    return Out::eat_with(vec![Act::ShowPopup, Act::StartTimer(self.wait_ms)]);
+                }
+                if !k.down {
+                    // Releases of keys pressed earlier, and a stray 0 release.
+                    return if is0 { Out::eat() } else { Out::pass() };
+                }
+                if is0 {
+                    // A second 0: the first one was a plain 0.
+                    self.phase = Phase::Pending;
+                    self.t0 = k.time;
+                    return Out::eat_with(vec![
+                        Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)]),
+                        Act::StartTimer(self.hold_ms),
+                    ]);
+                }
+                // Any other key: it was a plain 0 after all. Replay in order.
+                self.phase = Phase::Idle;
+                let mut keys = vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)];
+                if k.vk == VK_ESCAPE {
+                    keys.clear();
+                    return Out::eat_with(vec![Act::StopTimer]);
+                }
+                keys.push((k.vk, true));
+                Out::eat_with(vec![Act::StopTimer, Act::Replay(keys)])
+            }
+            Phase::Typing => {
+                if is0 {
+                    return Out::eat();
+                }
+                if let Some(d) = digit {
+                    if !k.down {
+                        return Out::eat();
+                    }
+                    if self.code.len() < 3 {
+                        self.code.push(d);
+                    }
+                    if self.code.len() == 3 {
+                        return self.finish();
+                    }
+                    return Out::eat_with(vec![Act::UpdatePopup, Act::StartTimer(self.wait_ms)]);
+                }
+                if k.vk == VK_BACK {
+                    if k.down && self.code.pop().is_some() {
+                        return Out::eat_with(vec![Act::UpdatePopup, Act::StartTimer(self.wait_ms)]);
+                    }
+                    return Out::eat();
+                }
+                if k.vk == VK_RETURN {
+                    return if k.down { self.finish() } else { Out::eat() };
+                }
+                if k.vk == VK_ESCAPE {
+                    if k.down {
+                        self.phase = Phase::Idle;
+                        self.code.clear();
+                        return Out::eat_with(vec![Act::StopTimer, Act::HidePopup]);
+                    }
+                    return Out::eat();
+                }
+                if k.down {
+                    // Some other key: drop the code and let the key through.
+                    self.phase = Phase::Idle;
+                    self.code.clear();
+                    return Out { swallow: false, acts: vec![Act::StopTimer, Act::HidePopup] };
+                }
+                Out::pass()
+            }
             Phase::Replayed => {
                 if is0 {
                     if !k.down {
@@ -191,17 +334,35 @@ impl Numpad {
 
     /// The hold timer fired while 0 is still down.
     pub fn on_timer(&mut self) -> Vec<Act> {
-        if self.phase == Phase::Pending {
-            self.phase = Phase::Command;
-            return vec![Act::ShowPopup];
+        match self.phase {
+            Phase::Pending if self.mode.hold() => {
+                self.phase = Phase::Command;
+                vec![Act::ShowPopup]
+            }
+            Phase::Armed => {
+                // No digit came: it was a plain 0.
+                self.phase = Phase::Idle;
+                vec![Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)])]
+            }
+            Phase::Typing => self.finish().acts,
+            _ => vec![],
         }
-        vec![]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hold_only() -> Numpad {
+        let mut n = Numpad::new(150);
+        n.mode = Mode::Hold;
+        n
+    }
+
+    fn either() -> Numpad {
+        Numpad::new(150)
+    }
 
     fn k(vk: u32, down: bool, t: u32) -> Key {
         Key { vk, down, time: t }
@@ -212,7 +373,7 @@ mod tests {
 
     #[test]
     fn quick_tap_types_zero() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         let o = n.on_key(k(VK_NUMPAD0, true, 1000), true);
         assert!(o.swallow);
         let o = n.on_key(k(VK_NUMPAD0, false, 1080), true);
@@ -223,7 +384,7 @@ mod tests {
 
     #[test]
     fn zero_then_digit_quickly_types_both() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 1000), true);
         let o = n.on_key(k(D3, true, 1100), true);
         assert!(o.swallow);
@@ -237,31 +398,35 @@ mod tests {
 
     #[test]
     fn typing_0300_gives_four_chars() {
-        // 0 3 0 0 typed fast, each 0 quick.
-        let mut n = Numpad::new(150);
+        // 0 3 0 0 typed fast. The first 0 and the 3 are replayed, the other zeros follow a
+        // numpad key closely and pass through untouched.
+        let mut n = hold_only();
         let mut typed = 0;
-        let mut count = |o: &Out| {
+        let mut down = |n: &mut Numpad, key: Key| {
+            let o = n.on_key(key, true);
+            if !o.swallow {
+                typed += 1;
+            }
             for a in &o.acts {
                 if let Act::Replay(v) = a {
                     typed += v.iter().filter(|(_, d)| *d).count();
                 }
             }
         };
-        count(&n.on_key(k(VK_NUMPAD0, true, 0), true));
-        count(&n.on_key(k(D3, true, 60), true)); // replays 0 and 3
+        down(&mut n, k(VK_NUMPAD0, true, 0));
+        down(&mut n, k(D3, true, 60));
         n.on_key(k(D3, false, 90), true);
         n.on_key(k(VK_NUMPAD0, false, 100), true);
-        count(&n.on_key(k(VK_NUMPAD0, true, 140), true));
-        count(&n.on_key(k(VK_NUMPAD0, false, 200), true)); // quick tap -> 0
-        count(&n.on_key(k(VK_NUMPAD0, true, 250), true));
-        count(&n.on_key(k(VK_NUMPAD0, false, 300), true)); // quick tap -> 0
-        // The first 0 and the 3 are replayed together, then two quick 0 taps: 0, 3, 0, 0.
+        down(&mut n, k(VK_NUMPAD0, true, 140));
+        n.on_key(k(VK_NUMPAD0, false, 200), true);
+        down(&mut n, k(VK_NUMPAD0, true, 250));
+        n.on_key(k(VK_NUMPAD0, false, 300), true);
         assert_eq!(typed, 4);
     }
 
     #[test]
     fn command_mode_runs_code_on_release() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         assert_eq!(n.on_timer(), vec![Act::ShowPopup]);
         assert!(n.on_key(k(D7, true, 400), true).swallow);
@@ -275,7 +440,7 @@ mod tests {
 
     #[test]
     fn held_without_digits_does_nothing() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         n.on_timer();
         let o = n.on_key(k(VK_NUMPAD0, false, 800), true);
@@ -284,7 +449,7 @@ mod tests {
 
     #[test]
     fn held_without_digits_released_before_timer_does_nothing() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         let o = n.on_key(k(VK_NUMPAD0, false, 400), true);
         assert!(o.swallow);
@@ -293,7 +458,7 @@ mod tests {
 
     #[test]
     fn digit_before_timer_but_after_hold_enters_command() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         let o = n.on_key(k(D7, true, 200), true);
         assert_eq!(n.phase, Phase::Command);
@@ -303,7 +468,7 @@ mod tests {
 
     #[test]
     fn backspace_and_escape() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         n.on_timer();
         n.on_key(k(D7, true, 300), true);
@@ -321,7 +486,7 @@ mod tests {
 
     #[test]
     fn max_three_digits() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         n.on_timer();
         for t in 0..5 {
@@ -332,7 +497,7 @@ mod tests {
 
     #[test]
     fn not_allowed_passes_through() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         let o = n.on_key(k(VK_NUMPAD0, true, 0), false);
         assert!(!o.swallow);
         assert!(n.is_idle());
@@ -340,10 +505,111 @@ mod tests {
 
     #[test]
     fn other_keys_pass() {
-        let mut n = Numpad::new(150);
+        let mut n = hold_only();
         assert!(!n.on_key(k(0x41, true, 0), true).swallow);
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         n.on_timer();
         assert!(!n.on_key(k(0x41, true, 400), true).swallow);
+    }
+
+    #[test]
+    fn tap_then_digits_runs_after_pause() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        let o = n.on_key(k(VK_NUMPAD0, false, 90), true);
+        assert!(o.swallow);
+        assert_eq!(o.acts, vec![Act::StartTimer(700)]);
+        assert_eq!(n.phase, Phase::Armed);
+        let o = n.on_key(k(D7, true, 400), true);
+        assert!(o.swallow && o.acts.contains(&Act::ShowPopup));
+        assert!(n.on_key(k(D7, false, 430), true).swallow);
+        n.on_key(k(D8, true, 500), true);
+        assert_eq!(n.code, "78");
+        let acts = n.on_timer();
+        assert_eq!(acts, vec![Act::StopTimer, Act::HidePopup, Act::Run("78".into())]);
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn tap_code_runs_at_three_digits() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        n.on_key(k(VK_NUMPAD0, false, 80), true);
+        n.on_key(k(D7, true, 200), true);
+        n.on_key(k(D8, true, 260), true);
+        let o = n.on_key(k(D7, true, 320), true);
+        assert!(o.acts.contains(&Act::Run("787".into())));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn tap_without_digits_types_zero_after_wait() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        n.on_key(k(VK_NUMPAD0, false, 80), true);
+        assert_eq!(n.on_timer(), vec![Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)])]);
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn tap_then_other_key_replays_in_order() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        n.on_key(k(VK_NUMPAD0, false, 80), true);
+        let o = n.on_key(k(0x41, true, 200), true);
+        assert!(o.swallow);
+        assert!(o.acts.contains(&Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false), (0x41, true)])));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn long_press_then_release_waits_for_digits() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        n.on_timer();
+        assert_eq!(n.phase, Phase::Command);
+        let o = n.on_key(k(VK_NUMPAD0, false, 300), true);
+        assert!(o.swallow && !o.acts.contains(&Act::HidePopup));
+        assert_eq!(n.phase, Phase::Typing);
+        n.on_key(k(D7, true, 500), true);
+        assert_eq!(n.code, "7");
+    }
+
+    #[test]
+    fn typing_enter_runs_and_esc_cancels() {
+        let mut n = either();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        n.on_key(k(VK_NUMPAD0, false, 80), true);
+        n.on_key(k(D7, true, 200), true);
+        let o = n.on_key(k(VK_RETURN, true, 300), true);
+        assert!(o.swallow && o.acts.contains(&Act::Run("7".into())));
+
+        n.on_key(k(VK_NUMPAD0, true, 2000), true);
+        n.on_key(k(VK_NUMPAD0, false, 2080), true);
+        n.on_key(k(D7, true, 2200), true);
+        let o = n.on_key(k(VK_ESCAPE, true, 2300), true);
+        assert!(o.acts.contains(&Act::HidePopup) && !o.acts.iter().any(|a| matches!(a, Act::Run(_))));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn zero_after_a_numpad_digit_is_a_normal_zero() {
+        // Typing 1005: the zeros follow a digit closely.
+        let mut n = either();
+        assert!(!n.on_key(k(0x61, true, 0), true).swallow);
+        assert!(!n.on_key(k(VK_NUMPAD0, true, 150), true).swallow);
+        assert!(n.is_idle());
+        // A pause later, 0 starts a code again.
+        assert!(n.on_key(k(VK_NUMPAD0, true, 3000), true).swallow);
+        assert_eq!(n.phase, Phase::Pending);
+    }
+
+    #[test]
+    fn hold_only_mode_keeps_quick_tap_typing_zero() {
+        let mut n = hold_only();
+        n.on_key(k(VK_NUMPAD0, true, 0), true);
+        let o = n.on_key(k(VK_NUMPAD0, false, 80), true);
+        assert!(o.acts.contains(&Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)])));
+        assert!(n.is_idle());
     }
 }

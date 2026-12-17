@@ -1,9 +1,11 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod appicon;
 mod autostart;
 mod clipboard;
 mod gfx;
+mod glass;
 mod hooks;
 mod hotkey;
 mod icons;
@@ -18,6 +20,7 @@ mod search;
 mod shelf;
 mod switch;
 mod tray;
+mod touchpad;
 mod trigger;
 mod uninstall;
 mod util;
@@ -63,6 +66,7 @@ fn main() {
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("Nonet"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)
             .expect("window");
+        appicon::set_notify(hwnd);
 
         let cfg = load_or_create_config();
         let hold = cfg.numpad.hold_ms;
@@ -108,11 +112,21 @@ fn preview(args: &[String]) {
     let code = opt("--code").unwrap_or_default();
     let scale = opt("--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let hover = opt("--hover").and_then(|s| s.parse().ok());
+    let pal = nonet_core::theme::resolve(opt("--theme").as_deref().unwrap_or(if dark { "dark" } else { "light" }), dark);
+    if args.iter().any(|a| a == "--glass") {
+        gfx::PREVIEW_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (w, h) = unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+            (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
+        };
+        glass::ensure(windows::Win32::Foundation::RECT { left: 0, top: 0, right: w, bottom: h });
+    }
+    appicon::set_blocking(true);
     let r = match what {
-        "popup" => popup::preview(&out, &code, dark, scale, false),
-        "message" => popup::preview(&out, &code, dark, scale, true),
-        "wheel" => wheel::preview(&out, hover, dark, scale),
-        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" => panel::preview(&out, what, dark, scale, hover.unwrap_or(0)),
+        "popup" => popup::preview(&out, &code, pal, scale, false),
+        "message" => popup::preview(&out, &code, pal, scale, true),
+        "wheel" => wheel::preview(&out, hover, pal, scale),
+        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -155,11 +169,15 @@ fn apply_config(hwnd: HWND) {
     };
     app::with(|a| {
         a.numpad.hold_ms = cfg.numpad.hold_ms;
+        a.numpad.mode = numpad::Mode::parse(&cfg.numpad.mode);
+        popup::TAP.store(a.numpad.mode.tap(), std::sync::atomic::Ordering::Relaxed);
+        a.numpad.wait_ms = cfg.numpad.wait_ms;
         a.middle.instant = cfg.wheel.middle_instant;
     });
     clipboard::apply(hwnd, cfg.clipboard.enabled);
     autostart::apply(cfg.general.start_with_windows);
     tray::update(hwnd, paused);
+    touchpad::enable(hwnd, cfg.wheel.touchpad_tap);
     hooks::set_mouse_hook(cfg.wheel.middle_enabled || wheel::is_open());
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_WHEEL);
@@ -255,13 +273,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             match wp.0 {
                 TIMER_NUMPAD_HOLD => {
                     let _ = KillTimer(Some(hwnd), TIMER_NUMPAD_HOLD);
-                    if let Some((acts, hold)) = app::with(|a| (a.numpad.on_timer(), a.cfg.numpad.hold_ms)) {
-                        hooks::exec(hwnd, hold, acts);
+                    if let Some(acts) = app::with(|a| {
+                        let acts = a.numpad.on_timer();
+                        crate::numpad::BUSY.store(!a.numpad.is_idle(), Relaxed);
+                        acts
+                    }) {
+                        hooks::exec(hwnd, acts);
                     }
                 }
                 TIMER_NUMPAD_SAFETY => {
                     let _ = KillTimer(Some(hwnd), TIMER_NUMPAD_SAFETY);
                     app::with(|a| a.numpad.reset());
+                    crate::numpad::BUSY.store(false, Relaxed);
                     let _ = PostMessageW(Some(hwnd), WM_NUMPAD_POPUP, WPARAM(0), LPARAM(0));
                 }
                 TIMER_PANEL_REFRESH => {
@@ -358,6 +381,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             close_wheel();
             LRESULT(0)
         }
+        WM_ICONS_READY => {
+            appicon::handled();
+            panel::repaint();
+            if let Some(cfg) = app::with(|a| a.cfg.clone()) {
+                popup::repaint(&cfg);
+            }
+            LRESULT(0)
+        }
         WM_PANEL_HOVER => {
             panel::on_hover((lp.0 & 0xFFFF) as i16 as i32, (lp.0 >> 16) as i16 as i32);
             LRESULT(0)
@@ -389,6 +420,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_COPYDATA => {
             let cds = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
             LRESULT(search::on_reply(cds) as isize)
+        }
+        WM_INPUT => {
+            let now = windows::Win32::System::SystemInformation::GetTickCount();
+            if touchpad::on_input(lp, now) {
+                crate::trace!("touchpad three-finger tap");
+                if wheel::is_open() {
+                    close_wheel();
+                } else {
+                    open_wheel(wheel::Mode::Click);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_HOTKEY => {
             if wheel::is_open() {

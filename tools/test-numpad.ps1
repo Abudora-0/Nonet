@@ -1,6 +1,6 @@
 # End-to-end test of the numpad launcher with the real keyboard hook.
 # Needs NONET_ACCEPT_INJECTED so the agent treats SendInput events as real keys.
-param([string]$Exe = "$PSScriptRoot\..\target\debug\nonet.exe")
+param([string]$Exe = "$PSScriptRoot\..\target\debug\nonet.exe", [string]$Mode = "hold")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
@@ -50,6 +50,8 @@ start_with_windows = false
 disable_in_fullscreen = false
 [numpad]
 hold_ms = 150
+mode = "$Mode"
+wait_ms = 600
 "@ | Set-Content $cfg -Encoding utf8
 foreach ($c in '1','12','123','2','78') {
   @"
@@ -80,53 +82,91 @@ function Hold0($digits, $holdBefore = 350, $holdAfter = 150) {
 }
 $fail = 0
 function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name"; $script:fail++ } }
+function WaitHits($ms) { $end = [DateTime]::Now.AddMilliseconds($ms); while ([DateTime]::Now -lt $end) { Pump 20; if ((Hits) -ne '') { Pump 300; return } } }
+function Fresh() { Pump 1500; Remove-Item $hits -ErrorAction SilentlyContinue }
 function Hits() { if (Test-Path $hits) { ((Get-Content $hits) | ForEach-Object { $_.Trim() }) -join ',' } else { '' } }
 
 try {
-  # 1. quick tap types a normal 0
-  [Kb]::Take() | Out-Null; Press $N0 60; Pump 200
-  Check "quick tap types 0 (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0')
+  if ($Mode -eq 'hold') {
+    # 1. quick tap types a normal 0
+    [Kb]::Take() | Out-Null; Press $N0 60; Pump 200
+    Check "quick tap types 0 (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0')
 
-  # 2. 0300 typed fast types all four characters
-  [Kb]::Take() | Out-Null
-  [Kb]::Key($N0,$true); Pump 40; Press 0x63 20; [Kb]::Key($N0,$false); Pump 30
-  Press $N0 40; Press $N0 40; Pump 300
-  Check "0300 typed normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0300')
+    # 2. 0300 typed fast types all four characters
+    [Kb]::Take() | Out-Null
+    [Kb]::Key($N0,$true); Pump 40; Press 0x63 20; [Kb]::Key($N0,$false); Pump 30
+    Press $N0 40; Press $N0 40; Pump 300
+    Check "0300 typed normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0300')
 
-  # 3. hold 0, type 1 2, release -> runs code 12, nothing typed
-  [Kb]::Take() | Out-Null; Hold0 @(1,2); Pump 1200
-  Check "code 12 runs (hits '$(Hits)')" ((Hits) -eq 'hit-12')
-  Check "command keys not typed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '')
+    # 3. hold 0, type 1 2, release -> runs code 12, nothing typed
+    Pump 1000; [Kb]::Take() | Out-Null; Hold0 @(1,2); Pump 1200
+    Check "code 12 runs (hits '$(Hits)')" ((Hits) -eq 'hit-12')
+    Check "command keys not typed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '')
 
-  # 4. prefix codes coexist: 1 runs on its own
-  Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1); Pump 1200
-  Check "code 1 runs alone (hits '$(Hits)')" ((Hits) -eq 'hit-1')
+    # 4. prefix codes coexist: 1 runs on its own
+    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1); Pump 1200
+    Check "code 1 runs alone (hits '$(Hits)')" ((Hits) -eq 'hit-1')
 
-  # 5. three digits
-  Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1,2,3); Pump 1200
-  Check "code 123 runs (hits '$(Hits)')" ((Hits) -eq 'hit-123')
+    # 5. three digits
+    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1,2,3); Pump 1200
+    Check "code 123 runs (hits '$(Hits)')" ((Hits) -eq 'hit-123')
 
-  # 6. unknown code runs nothing
-  Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(9,9); Pump 800
-  Check "unknown code runs nothing (hits '$(Hits)')" ((Hits) -eq '')
+    # 6. unknown code runs nothing
+    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(9,9); Pump 800
+    Check "unknown code runs nothing (hits '$(Hits)')" ((Hits) -eq '')
 
-  # 7. held with no digits then released does nothing
-  Remove-Item $hits -ErrorAction SilentlyContinue; [Kb]::Take() | Out-Null; Hold0 @() 500; Pump 500
-  Check "held without digits does nothing" ((Hits) -eq '' -and [Kb]::Typed.ToString() -eq '')
+    # 7. held with no digits then released does nothing
+    Remove-Item $hits -ErrorAction SilentlyContinue; [Kb]::Take() | Out-Null; Hold0 @() 500; Pump 500
+    Check "held without digits does nothing" ((Hits) -eq '' -and [Kb]::Typed.ToString() -eq '')
 
-  # 8. Esc cancels
-  Remove-Item $hits -ErrorAction SilentlyContinue
-  [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x1B; Pump 100; [Kb]::Key($N0,$false); Pump 800
-  Check "Esc cancels (hits '$(Hits)')" ((Hits) -eq '')
+    # 8. Esc cancels
+    Remove-Item $hits -ErrorAction SilentlyContinue
+    [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x1B; Pump 100; [Kb]::Key($N0,$false); Pump 800
+    Check "Esc cancels (hits '$(Hits)')" ((Hits) -eq '')
 
-  # 9. Backspace removes a digit: 1, Backspace, 2 -> code 2
-  Remove-Item $hits -ErrorAction SilentlyContinue
-  [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x08; Press 0x62; Pump 100; [Kb]::Key($N0,$false); Pump 1200
-  Check "Backspace edits the code (hits '$(Hits)')" ((Hits) -eq 'hit-2')
+    # 9. Backspace removes a digit: 1, Backspace, 2 -> code 2
+    Remove-Item $hits -ErrorAction SilentlyContinue
+    [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x08; Press 0x62; Pump 100; [Kb]::Key($N0,$false); Pump 1200
+    Check "Backspace edits the code (hits '$(Hits)')" ((Hits) -eq 'hit-2')
 
-  # 10. top row digits are ignored by the launcher
-  [Kb]::Take() | Out-Null; [Kb]::Key($N0,$true); Pump 350; Press 0x31; Pump 100; [Kb]::Key($N0,$false); Pump 600
-  Check "top row 1 not swallowed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq 'top1')
+    # 10. top row digits are ignored by the launcher
+    [Kb]::Take() | Out-Null; [Kb]::Key($N0,$true); Pump 350; Press 0x31; Pump 100; [Kb]::Key($N0,$false); Pump 600
+    Check "top row 1 not swallowed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq 'top1')
+  } else {
+    # tap mode: tap 0, then type the code
+    [Kb]::Take() | Out-Null; Press $N0 60; Pump 1100
+    Check "lone tap still types 0 after the wait (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0')
+
+    Fresh; [Kb]::Take() | Out-Null
+    Press $N0 60; Pump 250; Press 0x61; Press 0x62; WaitHits 4000
+    Check "tap 0 then 12 runs after a pause (hits '$(Hits)')" ((Hits) -eq 'hit-12')
+    Check "no literal 0 or digits typed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '')
+
+    Fresh
+    Press $N0 60; Pump 200; Press 0x61; Press 0x62; Press 0x63; WaitHits 4000
+    Check "three digits run at once (hits '$(Hits)')" ((Hits) -eq 'hit-123')
+
+    Fresh
+    Press $N0 60; Pump 200; Press 0x61; Press 0x0D; WaitHits 4000
+    Check "Enter runs the code (hits '$(Hits)')" ((Hits) -eq 'hit-1')
+
+    Fresh
+    Press $N0 60; Pump 200; Press 0x61; Press 0x1B; Pump 1500
+    Check "Esc cancels (hits '$(Hits)')" ((Hits) -eq '')
+
+    Fresh
+    Press $N0 250; Pump 200; Press 0x61; Press 0x62; WaitHits 4000
+    Check "long press, release, then digits (hits '$(Hits)')" ((Hits) -eq 'hit-12')
+
+    if ($Mode -eq 'either') {
+      Fresh; Hold0 @(7,8); WaitHits 4000
+      Check "hold still works in either mode (hits '$(Hits)')" ((Hits) -eq 'hit-78')
+    }
+
+    [Kb]::Take() | Out-Null
+    Press 0x61 40; Press $N0 40; Press $N0 40; Press 0x65 40; Pump 1200
+    Check "1005 types normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '1005')
+  }
 }
 finally {
   Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue

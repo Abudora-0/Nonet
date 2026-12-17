@@ -225,7 +225,7 @@ pub fn content(cfg: &Config) -> Content {
                     let title = if f.len() > 1 { format!("{name} and {} more", f.len() - 1) } else { name };
                     let dir = f.len() == 1 && std::path::Path::new(&f[0]).is_dir();
                     Row {
-                        icon: IconSpec::Glyph(if dir { crate::icons::FOLDER } else { crate::icons::FILE }),
+                        icon: IconSpec::file(&f[0], dir),
                         title,
                         sub: if f.len() > 1 { format!("{} files copied", f.len()) } else { "Copied file".into() },
                         right: ago(i.at),

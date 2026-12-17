@@ -27,6 +27,58 @@ struct St {
     saved: Option<String>,
 }
 
+thread_local! {
+    static ICONS: RefCell<std::collections::HashMap<String, Option<slint::Image>>> = RefCell::new(std::collections::HashMap::new());
+    static LOADING: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
+    static REFRESH: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    static REFRESH_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// The shell icon of a shortcut target. Icons load on a worker thread, so this returns None
+/// until one is ready, and the lists are rebuilt when it arrives.
+fn icon_of(kind: Kind, target: &str) -> Option<slint::Image> {
+    if target.trim().is_empty() {
+        return None;
+    }
+    let key = format!("{}|{}", kind.label(), target.to_ascii_lowercase());
+    if let Some(hit) = ICONS.with(|c| c.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    if LOADING.with(|l| !l.borrow_mut().insert(key.clone())) {
+        return None;
+    }
+    let target = target.to_string();
+    std::thread::spawn(move || {
+        let loaded = nonet_core::icon::load(kind, &target, 64).map(|i| (i.to_rgba(), i.w, i.h));
+        let _ = slint::invoke_from_event_loop(move || {
+            let img = loaded.map(|(rgba, w, h)| {
+                slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h))
+            });
+            ICONS.with(|c| c.borrow_mut().insert(key.clone(), img));
+            LOADING.with(|l| l.borrow_mut().remove(&key));
+            // Several icons usually arrive together, so rebuild once for the batch.
+            REFRESH_TIMER.with(|t| {
+                if !t.running() {
+                    t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(60), || {
+                        if let Some(f) = REFRESH.with(|r| r.borrow().clone()) {
+                            f();
+                        }
+                    });
+                }
+            });
+        });
+    });
+    None
+}
+
+fn numpad_hint(mode: &str) -> &'static str {
+    match mode {
+        "hold" => "Hold 0, type a code, release.",
+        "tap" => "Tap 0, then type a code. Pause or press Enter.",
+        _ => "Tap or hold 0, then type a code. Pause, Enter or release opens it.",
+    }
+}
+
 fn kind_index(k: Kind) -> i32 {
     match k {
         Kind::App => 0,
@@ -99,6 +151,8 @@ fn empty_row() -> RowData {
         c3: SharedString::new(),
         letter: SharedString::new(),
         tint: color_of(0),
+        icon: slint::Image::default(),
+        has_icon: false,
         index: -1,
     }
 }
@@ -126,6 +180,7 @@ fn rebuild(ui: &AppWindow, st: &St) {
                 ..empty_row()
             });
         }
+        let icon = icon_of(s.kind, &s.target);
         let ch: Vec<String> = s.code.chars().map(|c| c.to_string()).collect();
         rows.push(RowData {
             header: false,
@@ -137,13 +192,15 @@ fn rebuild(ui: &AppWindow, st: &St) {
             c3: ch.get(2).cloned().unwrap_or_default().into(),
             letter: theme::tile_letter(&s.name).into(),
             tint: color_of(theme::tile_color(&s.name)),
+            has_icon: icon.is_some(),
+            icon: icon.unwrap_or_default(),
             index: i as i32,
         });
     }
     sync_pages(ui, &st.cfg);
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
     ui.set_subtitle(
-        format!("Hold 0, type a code, release. {} of {} codes used.", st.cfg.shortcuts.len(), codes::TOTAL_CODES).into(),
+        format!("{} {} of {} codes used.", numpad_hint(&st.cfg.numpad.mode), st.cfg.shortcuts.len(), codes::TOTAL_CODES).into(),
     );
     ui.set_numpad_enabled(st.cfg.numpad.enabled);
     ui.set_editing(st.editing.map(|i| i as i32).unwrap_or(-1));
@@ -157,6 +214,9 @@ fn rebuild(ui: &AppWindow, st: &St) {
     let label = if st.name.is_empty() { default_name(st.kind, &st.target) } else { st.name.clone() };
     ui.set_tile_letter(if label.is_empty() { "?".into() } else { theme::tile_letter(&label).into() });
     ui.set_tile_tint(color_of(if label.is_empty() { 0x5F5F5F } else { theme::tile_color(&label) }));
+    let form_icon = icon_of(st.kind, &st.target);
+    ui.set_tile_has_icon(form_icon.is_some());
+    ui.set_tile_icon(form_icon.unwrap_or_default());
 
     // Live status for the code.
     let owner = if st.code.is_empty() {
@@ -199,10 +259,40 @@ fn set_everything_status(ui: &AppWindow) {
 }
 
 fn theme_index(name: &str) -> i32 {
-    match name {
-        "light" => 1,
-        "dark" => 2,
-        _ => 0,
+    theme::theme_index(name) as i32
+}
+
+fn color_rgba(c: theme::Rgba) -> slint::Color {
+    slint::Color::from_argb_u8((c.1 * 255.0).round() as u8, (c.0 >> 16) as u8, (c.0 >> 8) as u8, c.0 as u8)
+}
+
+/// Points the window colors at a theme. The first three follow the built-in light and dark values.
+fn apply_theme(ui: &AppWindow, id: &str) {
+    let t = ui.global::<Theme>();
+    match id {
+        "light" | "dark" | "system" => {
+            t.set_custom(false);
+            t.set_mode(match id {
+                "light" => 1,
+                "dark" => 2,
+                _ => 0,
+            });
+        }
+        _ => {
+            let p = theme::resolve(id, false);
+            t.set_custom(true);
+            t.set_custom_dark(p.dark);
+            t.set_c_bg(color_rgba(p.bg));
+            t.set_c_card(color_rgba(p.card));
+            t.set_c_card_alt(color_rgba(p.card_alt));
+            t.set_c_field(color_rgba(p.field));
+            t.set_c_text(color_rgba(p.text));
+            t.set_c_secondary(color_rgba(p.secondary));
+            t.set_c_accent(color_rgba(p.accent));
+            t.set_c_on_accent(color_rgba(p.on_accent));
+            t.set_c_ok(color_rgba(p.ok));
+            t.set_c_error(color_rgba(p.error));
+        }
     }
 }
 
@@ -221,8 +311,26 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
     g.set_max_items(cfg.clipboard.max_items as i32);
     g.set_max_image_mb(cfg.clipboard.max_image_mb as i32);
     g.set_recent_count(cfg.search.recent_count as i32);
+    g.set_numpad_mode(match cfg.numpad.mode.as_str() {
+        "hold" => 1,
+        "tap" => 2,
+        _ => 0,
+    });
+    g.set_numpad_wait_ms(cfg.numpad.wait_ms as i32);
+    g.set_touchpad_tap(cfg.wheel.touchpad_tap);
     g.set_codes_run_on(if cfg.wheel.codes_run_on == "enter" { 1 } else { 0 });
     g.set_theme_choice(theme_index(&cfg.appearance.theme));
+    g.set_glass(cfg.appearance.glass);
+    let cards: Vec<ThemeCard> = theme::THEMES
+        .iter()
+        .map(|t| {
+            let p = theme::resolve(t.id, false);
+            // The system card shows half light and half dark.
+            let dark = if t.id == "system" { theme::DARK } else { p };
+            ThemeCard { name: t.name.into(), swatch: color_of(t.swatch), accent: color_of(t.accent), line: color_rgba(dark.text) }
+        })
+        .collect();
+    g.set_themes(ModelRc::new(VecModel::from(cards)));
     g.set_hotkey(cfg.wheel.hotkey.clone().into());
     g.set_version(env!("CARGO_PKG_VERSION").into());
     let ex: Vec<SharedString> = cfg.wheel.excluded_apps.iter().map(|e| e.as_str().into()).collect();
@@ -230,11 +338,16 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
     let pins: Vec<PinRow> = cfg
         .pinned
         .iter()
-        .map(|p| PinRow {
+        .map(|p| {
+            let icon = icon_of(Kind::App, &p.target);
+            PinRow {
             name: p.name.clone().into(),
             target: p.target.clone().into(),
             letter: theme::tile_letter(&p.name).into(),
             tint: color_of(theme::tile_color(&p.name)),
+            has_icon: icon.is_some(),
+            icon: icon.unwrap_or_default(),
+            }
         })
         .collect();
     g.set_pinned(ModelRc::new(VecModel::from(pins)));
@@ -333,16 +446,7 @@ fn main() {
         };
         ui.set_page(p);
     }
-    let mode = match flag("--theme").as_deref() {
-        Some("dark") => 2,
-        Some("light") => 1,
-        _ => match cfg.appearance.theme.as_str() {
-            "dark" => 2,
-            "light" => 1,
-            _ => 0,
-        },
-    };
-    ui.global::<Theme>().set_mode(mode);
+    apply_theme(&ui, &flag("--theme").unwrap_or_else(|| cfg.appearance.theme.clone()));
 
     let st = Rc::new(RefCell::new(St {
         cfg,
@@ -355,6 +459,16 @@ fn main() {
         saved: None,
     }));
     rebuild(&ui, &st.borrow());
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        REFRESH.with(|r| {
+            *r.borrow_mut() = Some(Rc::new(move || {
+                if let (Some(ui), Ok(s)) = (weak.upgrade(), st.try_borrow()) {
+                    rebuild(&ui, &s);
+                }
+            }));
+        });
+    }
 
     let weak = ui.as_weak();
     macro_rules! on {
@@ -498,6 +612,8 @@ fn main() {
                     "hold_release_selects" => s.cfg.wheel.hold_release_selects = v,
                     "clipboard_enabled" => s.cfg.clipboard.enabled = v,
                     "shelf_keep" => s.cfg.shelf.keep_between_runs = v,
+                    "touchpad_tap" => s.cfg.wheel.touchpad_tap = v,
+                    "glass" => s.cfg.appearance.glass = v,
                     _ => {}
                 }
                 persist(&s);
@@ -516,10 +632,13 @@ fn main() {
                     "max_items" => s.cfg.clipboard.max_items = v.clamp(1, 100) as usize,
                     "max_image_mb" => s.cfg.clipboard.max_image_mb = v.clamp(1, 64) as usize,
                     "recent_count" => s.cfg.search.recent_count = v.clamp(1, 20) as usize,
+                    "numpad_mode" => s.cfg.numpad.mode = ["either", "hold", "tap"][v.clamp(0, 2) as usize].into(),
+                    "numpad_wait_ms" => s.cfg.numpad.wait_ms = v.clamp(300, 2000) as u32,
                     "codes_run_on" => s.cfg.wheel.codes_run_on = if v == 1 { "enter" } else { "release" }.into(),
                     "theme" => {
-                        s.cfg.appearance.theme = ["system", "light", "dark"][v.clamp(0, 2) as usize].into();
-                        ui.global::<Theme>().set_mode(v.clamp(0, 2));
+                        let id = theme::THEMES[v.clamp(0, theme::THEMES.len() as i32 - 1) as usize].id;
+                        s.cfg.appearance.theme = id.into();
+                        apply_theme(&ui, id);
                     }
                     _ => {}
                 }

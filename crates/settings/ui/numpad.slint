@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icon, Keycap, Tile, NSwitch, PrimaryButton, QuietButton, LinkButton, IconButton, Field, Card } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
+import { Settings, Segmented, Stepper } from "pages.slint";
 
 export struct RowData {
     header: bool,
@@ -12,6 +13,8 @@ export struct RowData {
     c3: string,
     letter: string,
     tint: color,
+    icon: image,
+    has-icon: bool,
     index: int,
 }
 
@@ -32,6 +35,8 @@ component ShortcutRow inherits Rectangle {
         y: 10px;
         letter: r.letter;
         tint: r.tint;
+        icon: r.icon;
+        has-icon: r.has-icon;
         size: 32px;
     }
     Text {
@@ -166,6 +171,8 @@ export component NumpadPage inherits Rectangle {
     in property <bool> can-save;
     in property <string> tile-letter: "?";
     in property <color> tile-tint: #5F5F5F;
+    in property <image> tile-icon;
+    in property <bool> tile-has-icon: false;
     callback toggle-enabled(bool);
     callback filter-changed(string);
     callback edit(int);
@@ -204,6 +211,31 @@ export component NumpadPage inherits Rectangle {
                         toggled(v) => { root.toggle-enabled(v); }
                     }
                 }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Text { text: "Start a code by"; font-size: 14px; color: Theme.text; }
+            }
+            Segmented {
+                options: ["Tap or hold 0", "Hold 0", "Tap 0"];
+                current: Settings.numpad-mode;
+                picked(i) => { Settings.set-int("numpad_mode", i); }
+            }
+            if Settings.numpad-mode != 1: VerticalLayout {
+                alignment: center;
+                Text { text: "Run after a pause of"; font-size: 14px; color: Theme.text; }
+            }
+            if Settings.numpad-mode != 1: Stepper {
+                value: Settings.numpad-wait-ms;
+                lo: 300;
+                hi: 2000;
+                step: 100;
+                unit: " ms";
+                changed(v) => { Settings.set-int("numpad_wait_ms", v); }
             }
         }
         HorizontalLayout {
@@ -278,7 +310,7 @@ export component NumpadPage inherits Rectangle {
                         background: Theme.field;
                         border-width: 1px;
                         border-color: Theme.border;
-                        Tile { x: 10px; y: 8px; letter: root.tile-letter; tint: root.tile-tint; size: 28px; }
+                        Tile { x: 10px; y: 8px; letter: root.tile-letter; tint: root.tile-tint; icon: root.tile-icon; has-icon: root.tile-has-icon; size: 28px; }
                         Field {
                             x: 46px;
                             y: 5px;
