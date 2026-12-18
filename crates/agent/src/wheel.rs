@@ -5,10 +5,10 @@ use crate::gfx::*;
 use crate::glass;
 use crate::icons;
 use crate::popup;
-use nonet_core::theme::{self, Rgba, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLICES, WHEEL_DIAMETER};
+use nonet_core::theme::{self, Feature, Rgba, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLOTS, WHEEL_DIAMETER};
 use nonet_core::Config;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -27,6 +27,8 @@ pub static CENTER_X: AtomicI32 = AtomicI32::new(0);
 pub static CENTER_Y: AtomicI32 = AtomicI32::new(0);
 pub static SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 pub static HOVER: AtomicI32 = AtomicI32::new(-1);
+/// How many slices hold a feature. Slices after it are empty.
+pub static SLOT_COUNT: AtomicUsize = AtomicUsize::new(SLOTS);
 
 pub fn scale() -> f32 {
     f32::from_bits(SCALE_BITS.load(Relaxed))
@@ -50,7 +52,7 @@ pub fn slice_at_screen(x: i32, y: i32) -> i32 {
     let s = scale();
     let dx = (x - CENTER_X.load(Relaxed)) as f32 / s;
     let dy = (y - CENTER_Y.load(Relaxed)) as f32 / s;
-    slice_at(dx, dy).map(|i| i as i32).unwrap_or(-1)
+    slice_at(dx, dy).filter(|&i| i < SLOT_COUNT.load(Relaxed)).map(|i| i as i32).unwrap_or(-1)
 }
 
 pub fn inside_disc(x: i32, y: i32) -> bool {
@@ -93,9 +95,15 @@ fn accent_arc(cx: f32, cy: f32, k: usize) -> String {
     format!("M{ax:.2} {ay:.2}A{ACCENT_ARC_R} {ACCENT_ARC_R} 0 0 1 {bx:.2} {by:.2}")
 }
 
-pub struct View {
+pub struct View<'a> {
     pub hover: Option<usize>,
     pub selected: Option<usize>,
+    pub slots: &'a [&'static Feature],
+}
+
+/// The features shown on the wheel, in slice order.
+pub fn features_of(cfg: &Config) -> Vec<&'static Feature> {
+    theme::normalize_slots(&cfg.wheel.slots).iter().filter_map(|id| theme::feature(id)).collect()
 }
 
 /// Paints the wheel centered in a `WIN` x `WIN` canvas.
@@ -107,29 +115,39 @@ pub fn paint(c: &Canvas, v: &View) {
     c.panel_fill((cx - r, cy - r, r * 2.0, r * 2.0), r, p.surface.1);
     c.stroke_circle(cx, cy, r, p.border, 1.0);
 
+    // Hairline dividers between the slices keep the ring readable.
+    for k in 0..8 {
+        let deg = k as f32 * 45.0 + 22.5;
+        let (ax, ay) = polar(cx, cy, deg, INNER_R + 10.0);
+        let (bx, by) = polar(cx, cy, deg, OUTER_R - 10.0);
+        c.path(&format!("M{ax:.2} {ay:.2}L{bx:.2} {by:.2}"), None, Some((Rgba(p.border.0, p.border.1 * 0.7), 1.0)));
+    }
+
     let lit = v.hover.or(v.selected);
     if let Some(k) = lit {
         c.fill_path_rounded(&slice_path(cx, cy, k), 4.0, p.hover);
         c.path(&accent_arc(cx, cy, k), None, Some((p.accent, 3.5)));
     }
-    for k in 0..8 {
+    for (k, f) in v.slots.iter().enumerate() {
         let (bx, by) = polar(cx, cy, k as f32 * 45.0, LABEL_R);
-        // Icon 32, gap 5, label line ~17: the column is centered on the label point.
-        let top = by - 27.5;
-        c.icon(icons::WHEEL[k], bx - 16.0, top, 32.0, p.text, 1.5);
-        c.text(SLICES[k].0, (bx - 48.0, top + 37.0, 96.0, 18.0), 13.0, 400, p.text, Align::Center);
+        // Icon 38, gap 6, label line ~18: the column is centered on the label point.
+        let top = by - 31.0;
+        let on = lit == Some(k);
+        c.icon(icons::for_feature(f.id), bx - 19.0, top, 38.0, if on { p.accent } else { p.text }, 1.7);
+        c.text(f.name, (bx - 50.0, top + 44.0, 100.0, 20.0), 14.0, if on { 600 } else { 500 }, p.text, Align::Center);
     }
 
     // Center: shows the hovered item.
     let rect = (cx - DEAD_R, cy - DEAD_R, DEAD_R * 2.0, DEAD_R * 2.0);
     c.fill_circle(cx, cy, DEAD_R, p.solid);
     c.stroke_circle(cx, cy, DEAD_R, p.border, 1.0);
-    let (name, hint) = match lit {
-        Some(k) => SLICES[k],
-        None => ("Nonet", "Move to choose"),
-    };
-    c.text(name, (rect.0 + 8.0, cy - 22.0, rect.2 - 16.0, 22.0), 15.0, 600, p.text, Align::Center);
-    c.text(hint, (rect.0 + 8.0, cy, rect.2 - 16.0, 18.0), 12.0, 400, p.secondary, Align::Center);
+    match lit.and_then(|k| v.slots.get(k)) {
+        Some(f) => {
+            c.text(f.name, (rect.0 + 8.0, cy - 22.0, rect.2 - 16.0, 22.0), 15.0, 600, p.text, Align::Center);
+            c.text(f.hint, (rect.0 + 8.0, cy, rect.2 - 16.0, 18.0), 12.0, 400, p.secondary, Align::Center);
+        }
+        None => c.logo(cx - 38.0, cy - 38.0, 76.0, p.text, p.accent),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -148,6 +166,7 @@ struct Live {
     hover: Option<usize>,
     selected: Option<usize>,
     code: String,
+    slots: Vec<&'static Feature>,
 }
 
 thread_local! {
@@ -189,7 +208,7 @@ fn redraw(live: &Live) {
     let Ok(surface) = Surface::new(&live.gfx, WIN, WIN) else { return };
     live.gfx.origin.set((live.center.0 - surface.w / 2, live.center.1 - surface.h / 2));
     crate::trace!("redraw surface {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
-    let view = View { hover: live.hover, selected: live.selected };
+    let view = View { hover: live.hover, selected: live.selected, slots: &live.slots };
     let _ = surface.draw(&live.gfx, |c| paint(c, &view));
     crate::trace!("redraw draw {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
     let half = surface.w / 2;
@@ -235,7 +254,9 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
             return;
         };
         crate::shelf::register_target(hwnd, crate::shelf::Area::Wheel);
-        let live = Live { hwnd, gfx, center: (cx, cy), hover: None, selected: None, code: String::new() };
+        let slots = features_of(cfg);
+        SLOT_COUNT.store(slots.len(), Relaxed);
+        let live = Live { hwnd, gfx, center: (cx, cy), hover: None, selected: None, code: String::new(), slots };
         crate::trace!("wheel window ready {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
         redraw(&live);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -343,9 +364,10 @@ pub fn disc_rect() -> Option<(i32, i32, i32)> {
 
 /// Runs what a slice does. Slices that need a flyout open one beside the wheel.
 pub fn activate(cfg: &Config, slice: usize) {
-    crate::trace!("wheel activate {}", SLICES[slice].0);
-    match slice {
-        3 => {
+    let Some(feature) = features_of(cfg).get(slice).copied() else { return };
+    crate::trace!("wheel activate {}", feature.id);
+    match feature.id {
+        "screenshot" => {
             close();
             // Windows screen clipping: lighter than doing our own region capture.
             crate::launch::open("ms-screenclip:", "");
@@ -354,7 +376,7 @@ pub fn activate(cfg: &Config, slice: usize) {
             set_selected(Some(slice));
             // From here the wheel stays open and works by clicking.
             HOLD_MODE.store(false, Relaxed);
-            if let Some(kind) = crate::panel::Kind::from_slice(slice) {
+            if let Some(kind) = crate::panel::Kind::from_feature(feature.id) {
                 crate::panel::open(kind, cfg);
             }
         }
@@ -366,8 +388,8 @@ pub fn preview(path: &str, hover: Option<usize>, pal: nonet_core::theme::Palette
     let g = Gfx::with_palette(pal, scale)?;
     render_png(&g, WIN, WIN, path, |c| {
         c.fill_rect((0.0, 0.0, WIN, WIN), Rgba::solid(if pal.dark { 0x202024 } else { 0xD6D6DA }));
-        paint(c, &View { hover, selected: None });
+        let slots: Vec<&Feature> = theme::DEFAULT_SLOTS.iter().filter_map(|id| theme::feature(id)).collect();
+        paint(c, &View { hover, selected: None, slots: &slots });
     })?;
-    let _ = theme::SLICES;
     Ok(())
 }

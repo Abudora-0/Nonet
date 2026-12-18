@@ -4,6 +4,7 @@ mod app;
 mod appicon;
 mod autostart;
 mod clipboard;
+mod downloads;
 mod gfx;
 mod glass;
 mod hooks;
@@ -127,7 +128,7 @@ fn preview(args: &[String]) {
         "popup" => popup::preview(&out, &code, pal, scale, false),
         "message" => popup::preview(&out, &code, pal, scale, true),
         "wheel" => wheel::preview(&out, hover, pal, scale),
-        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
+        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -157,6 +158,7 @@ fn load_or_create_config() -> Config {
         sample("4", "Task Manager", Kind::App, "taskmgr.exe"),
     ];
     let pin = |name: &str, target: &str| nonet_core::Pinned { name: name.into(), target: target.into() };
+    cfg.folders = nonet_core::config::default_folders();
     cfg.pinned = vec![pin("File Explorer", "explorer.exe"), pin("Notepad", "notepad.exe"), pin("Calculator", "calc.exe")];
     let _ = cfg.save_to(&path);
     cfg

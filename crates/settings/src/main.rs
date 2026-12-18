@@ -435,6 +435,36 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
         })
         .collect();
     g.set_pinned(ModelRc::new(VecModel::from(pins)));
+    let folders: Vec<PinRow> = cfg
+        .folders
+        .iter()
+        .map(|p| {
+            let icon = icon_of(Kind::Folder, &p.target);
+            PinRow {
+                name: p.name.clone().into(),
+                target: p.target.clone().into(),
+                letter: theme::tile_letter(&p.name).into(),
+                tint: color_of(theme::tile_color(&p.name)),
+                has_icon: icon.is_some(),
+                icon: icon.unwrap_or_default(),
+            }
+        })
+        .collect();
+    g.set_folders(ModelRc::new(VecModel::from(folders)));
+    let on = theme::normalize_slots(&cfg.wheel.slots);
+    let mut rows: Vec<FeatureRow> = Vec::new();
+    for (slot, id) in on.iter().enumerate() {
+        if let Some(f) = theme::feature(id) {
+            rows.push(FeatureRow { name: f.name.into(), hint: f.hint.into(), on: true, slot: slot as i32 });
+        }
+    }
+    for f in theme::FEATURES.iter().filter(|f| !on.iter().any(|o| o == f.id)) {
+        rows.push(FeatureRow { name: f.name.into(), hint: f.hint.into(), on: false, slot: -1 });
+    }
+    g.set_features(ModelRc::new(VecModel::from(rows)));
+    if g.get_features_status().is_empty() {
+        g.set_features_status(format!("{} of {} on the wheel.", on.len(), theme::SLOTS).into());
+    }
 }
 
 /// Turns a Slint key press into a hotkey string such as "Alt+`", or None if it is not a usable key.
@@ -521,6 +551,7 @@ fn main() {
         let p = match page.as_str() {
             "general" => 0,
             "wheel" => 1,
+            "features" => 7,
             "numpad" => 2,
             "clipboard" => 3,
             "search" => 4,
@@ -821,6 +852,15 @@ fn main() {
                         }
                     }
                 }
+                "add-folder" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Pin a folder").pick_folder() {
+                        let target = p.to_string_lossy().to_string();
+                        let name = default_name(Kind::Folder, &target);
+                        let mut s = st.borrow_mut();
+                        s.cfg.folders.push(nonet_core::Pinned { name, target });
+                        persist(&s);
+                    }
+                }
                 "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {
                     if let Some(p) = pick_program("Pin an app") {
@@ -871,6 +911,75 @@ fn main() {
                 let mut s = st.borrow_mut();
                 if (i as usize) < s.cfg.wheel.excluded_apps.len() {
                     s.cfg.wheel.excluded_apps.remove(i as usize);
+                    persist(&s);
+                }
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_feature_toggle(move |i| {
+            let ui = weak.unwrap();
+            let status = {
+                let mut s = st.borrow_mut();
+                let mut slots = theme::normalize_slots(&s.cfg.wheel.slots);
+                // Rows are the enabled features in slot order, then the disabled ones.
+                let order: Vec<&str> = slots
+                    .iter()
+                    .map(|x| x.as_str())
+                    .chain(theme::FEATURES.iter().map(|f| f.id).filter(|id| !slots.iter().any(|o| o == id)))
+                    .collect();
+                let Some(&id) = order.get(i as usize) else { return };
+                let id = id.to_string();
+                let msg = if let Some(pos) = slots.iter().position(|o| *o == id) {
+                    if slots.len() == 1 {
+                        "The wheel needs at least one feature.".to_string()
+                    } else {
+                        slots.remove(pos);
+                        String::new()
+                    }
+                } else if slots.len() >= theme::SLOTS {
+                    format!("The wheel holds {}. Turn another feature off first.", theme::SLOTS)
+                } else {
+                    slots.push(id);
+                    String::new()
+                };
+                s.cfg.wheel.slots = slots;
+                persist(&s);
+                msg
+            };
+            let n = theme::normalize_slots(&st.borrow().cfg.wheel.slots).len();
+            ui.global::<Settings>().set_features_status(if status.is_empty() { format!("{n} of {} on the wheel.", theme::SLOTS) } else { status }.into());
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_feature_move(move |i, dir| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                let mut slots = theme::normalize_slots(&s.cfg.wheel.slots);
+                let from = i as usize;
+                let to = from as i32 + dir;
+                if from < slots.len() && to >= 0 && (to as usize) < slots.len() {
+                    slots.swap(from, to as usize);
+                    s.cfg.wheel.slots = slots;
+                    persist(&s);
+                }
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_remove_folder(move |i| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                if (i as usize) < s.cfg.folders.len() {
+                    s.cfg.folders.remove(i as usize);
                     persist(&s);
                 }
             }

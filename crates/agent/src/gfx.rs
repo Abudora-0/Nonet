@@ -489,6 +489,33 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// The Nonet mark: a ring of segments, a dot, and one segment pulled out in the accent.
+    pub fn logo(&self, x: f32, y: f32, size: f32, ink: Rgba, accent: Rgba) {
+        const RING: [&str; 7] = [
+            "M76.6 34A70 70 0 0 1 123.4 34L112.7 64.2A38 38 0 0 0 87.3 64.2Z",
+            "M166 76.6A70 70 0 0 1 166 123.4L135.8 112.7A38 38 0 0 0 135.8 87.3Z",
+            "M163.2 130.1A70 70 0 0 1 130.1 163.2L116.4 134.3A38 38 0 0 0 134.3 116.4Z",
+            "M123.4 166A70 70 0 0 1 76.6 166L87.3 135.8A38 38 0 0 0 112.7 135.8Z",
+            "M69.9 163.2A70 70 0 0 1 36.8 130.1L65.7 116.4A38 38 0 0 0 83.6 134.3Z",
+            "M34 123.4A70 70 0 0 1 34 76.6L64.2 87.3A38 38 0 0 0 64.2 112.7Z",
+            "M36.8 69.9A70 70 0 0 1 69.9 36.8L83.6 65.7A38 38 0 0 0 65.7 83.6Z",
+        ];
+        const DOT: &str = "M78 100a22 22 0 1 0 44 0a22 22 0 1 0-44 0Z";
+        const PULLED: &str = "M130.1 36.8A70 70 0 0 1 163.2 69.9L134.3 83.6A38 38 0 0 0 116.4 65.7Z";
+        let s = size / 200.0;
+        unsafe {
+            let mut old = Matrix3x2::identity();
+            self.rt.GetTransform(&mut old);
+            self.rt.SetTransform(&Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: x, m32: y });
+            for d in RING.iter().chain(std::iter::once(&DOT)) {
+                self.path(d, Some(ink), None);
+            }
+            self.rt.SetTransform(&Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: x + 7.8 * s, m32: y - 7.8 * s });
+            self.path(PULLED, Some(accent), None);
+            self.rt.SetTransform(&old);
+        }
+    }
+
     fn stroke_style(&self) -> Option<ID2D1StrokeStyle> {
         let props = D2D1_STROKE_STYLE_PROPERTIES {
             startCap: D2D1_CAP_STYLE_ROUND,

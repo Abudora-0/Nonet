@@ -73,6 +73,8 @@ pub struct Wheel {
     /// Three-finger tap on a precision touchpad opens the wheel.
     pub touchpad_tap: bool,
     pub excluded_apps: Vec<String>,
+    /// Feature ids on the wheel, clockwise from the top (at most 8).
+    pub slots: Vec<String>,
     /// Opened by hold: releasing over a slice selects it.
     pub hold_release_selects: bool,
     /// Opened by hotkey: a click selects.
@@ -131,6 +133,8 @@ pub struct Config {
     pub appearance: Appearance,
     #[serde(rename = "pinned")]
     pub pinned: Vec<Pinned>,
+    #[serde(rename = "folder", default = "default_folders")]
+    pub folders: Vec<Pinned>,
     #[serde(rename = "shortcut")]
     pub shortcuts: Vec<Shortcut>,
 }
@@ -145,6 +149,11 @@ impl Default for Numpad {
         Self { enabled: true, hold_ms: 150, mode: "either".into(), wait_ms: 700 }
     }
 }
+pub fn default_folders() -> Vec<Pinned> {
+    let f = |name: &str, target: &str| Pinned { name: name.into(), target: target.into() };
+    vec![f("Desktop", "shell:Desktop"), f("Documents", "shell:Personal"), f("Downloads", "shell:Downloads"), f("Pictures", "shell:My Pictures")]
+}
+
 impl Default for Wheel {
     fn default() -> Self {
         Self {
@@ -155,6 +164,7 @@ impl Default for Wheel {
             hotkey: "Alt+`".into(),
             touchpad_tap: true,
             excluded_apps: Vec::new(),
+            slots: crate::theme::DEFAULT_SLOTS.iter().map(|s| s.to_string()).collect(),
             hold_release_selects: true,
             hotkey_click_selects: true,
             codes_run_on: "release".into(),
@@ -201,6 +211,7 @@ impl Config {
         cfg.numpad.hold_ms = cfg.numpad.hold_ms.clamp(50, 600);
         cfg.numpad.wait_ms = cfg.numpad.wait_ms.clamp(300, 2000);
         cfg.appearance.theme = crate::theme::normalize(&cfg.appearance.theme).into();
+        cfg.wheel.slots = crate::theme::normalize_slots(&cfg.wheel.slots);
         cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
         cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
         cfg

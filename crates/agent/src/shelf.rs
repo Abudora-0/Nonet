@@ -312,13 +312,13 @@ impl IDataObject_Impl for Files_Impl {
 }
 
 /// Starts dragging a shelved file out. Returns when the drag ends.
-pub fn drag_out(idx: usize) {
-    let Some(path) = item(idx) else { return };
+pub fn drag_out_path(path: String, allow_move: bool) {
     let data: IDataObject = Files { paths: vec![path.clone()] }.into();
     let source: IDropSource = Source.into();
     let mut effect = DROPEFFECT_NONE;
     crate::trace!("shelf drag out {path}");
     unsafe {
-        let _ = DoDragDrop(&data, &source, DROPEFFECT_COPY | DROPEFFECT_LINK, &mut effect);
+        let ok = if allow_move { DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+        let _ = DoDragDrop(&data, &source, ok, &mut effect);
     }
 }

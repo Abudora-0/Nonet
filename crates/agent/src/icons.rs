@@ -12,6 +12,8 @@ pub const APPS: &[&str] = &[
 ];
 pub const MEDIA: &[&str] = &["M7 5l12 7-12 7z"];
 pub const SHELF: &[&str] = &["M4 13l3-8h10l3 8v6H4z", "M4 13h5l1 3h4l1-3h5"];
+pub const DOWNLOADS: &[&str] = &["M12 4v10", "M8 10.5l4 4 4-4", "M5 19h14"];
+pub const FOLDERS: &[&str] = &["M3 7h7l2 2h9v10H3z", "M3 11h18"];
 pub const NOTE: &[&str] = &["M5 19l1-4L16 5l3 3L9 18z", "M14 7l3 3"];
 
 pub const FILE: &[&str] = &["M6 3h8l4 4v14H6z", "M14 3v4h4"];
@@ -33,4 +35,19 @@ pub const VOL_MUTE: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16 9l5 6M21 9l-5 6"];
 pub const MIC: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"];
 pub const MIC_OFF: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4", "M4 4l16 16"];
 
-pub const WHEEL: [&[&str]; 8] = [SEARCH, SWITCH, CLIPBOARD, SCREENSHOT, APPS, MEDIA, SHELF, NOTE];
+/// The wheel icon of a feature id.
+pub fn for_feature(id: &str) -> &'static [&'static str] {
+    match id {
+        "search" => SEARCH,
+        "switch" => SWITCH,
+        "clipboard" => CLIPBOARD,
+        "screenshot" => SCREENSHOT,
+        "apps" => APPS,
+        "media" => MEDIA,
+        "shelf" => SHELF,
+        "note" => NOTE,
+        "downloads" => DOWNLOADS,
+        "folders" => FOLDERS,
+        _ => FILE,
+    }
+}

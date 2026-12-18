@@ -47,20 +47,29 @@ pub enum Kind {
     Media,
     Shelf,
     Note,
+    Downloads,
+    Folders,
 }
 
 impl Kind {
-    pub fn from_slice(i: usize) -> Option<Kind> {
-        Some(match i {
-            0 => Kind::Search,
-            1 => Kind::Switch,
-            2 => Kind::Clipboard,
-            4 => Kind::Apps,
-            5 => Kind::Media,
-            6 => Kind::Shelf,
-            7 => Kind::Note,
+    pub fn from_feature(id: &str) -> Option<Kind> {
+        Some(match id {
+            "search" => Kind::Search,
+            "switch" => Kind::Switch,
+            "clipboard" => Kind::Clipboard,
+            "apps" => Kind::Apps,
+            "media" => Kind::Media,
+            "shelf" => Kind::Shelf,
+            "note" => Kind::Note,
+            "downloads" => Kind::Downloads,
+            "folders" => Kind::Folders,
             _ => return None,
         })
+    }
+
+    /// Panels whose rows can be dragged out of the card.
+    fn draggable(self) -> bool {
+        matches!(self, Kind::Shelf | Kind::Downloads)
     }
 
     /// Kinds that take typed text from the keyboard.
@@ -172,7 +181,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if dx.max(dy) > 6 {
                     with_live(|l| l.press = None);
                     let _ = ReleaseCapture();
-                    crate::shelf::drag_out(row);
+                    let kind = with_live(|l| l.kind);
+                    let downloads = kind == Some(Kind::Downloads);
+                    let path = if downloads { crate::downloads::item(row) } else { crate::shelf::item(row) };
+                    if let Some(path) = path {
+                        crate::shelf::drag_out_path(path, downloads);
+                        refresh_open();
+                    }
                 }
             }
             LRESULT(0)
@@ -181,16 +196,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let _ = ReleaseCapture();
             let pt = cursor();
             if let Some((row, _)) = with_live(|l| l.press.take()).flatten() {
-                let on_remove = with_live(|l| {
+                let (kind, on_remove) = with_live(|l| {
                     let right = l.pos.0 + l.size.0;
-                    pt.0 > right - (44.0 * l.gfx.scale) as i32
+                    (l.kind, pt.0 > right - (44.0 * l.gfx.scale) as i32)
                 })
-                .unwrap_or(false);
-                if on_remove {
+                .unwrap_or((Kind::Shelf, false));
+                if kind == Kind::Shelf && on_remove {
                     crate::shelf::remove(row);
                 } else {
                     crate::close_wheel();
-                    crate::shelf::open(row);
+                    if kind == Kind::Downloads {
+                        crate::downloads::open(row);
+                    } else {
+                        crate::shelf::open(row);
+                    }
                 }
             }
             LRESULT(0)
@@ -208,6 +227,8 @@ fn build(kind: Kind, query: &str, cfg: &Config) -> Content {
         Kind::Media => crate::media::content(),
         Kind::Shelf => crate::shelf::content(cfg),
         Kind::Note => crate::note::content(query),
+        Kind::Downloads => crate::downloads::content(cfg),
+        Kind::Folders => folders_content(cfg),
     }
 }
 
@@ -222,6 +243,28 @@ fn apps_content(cfg: &Config) -> Content {
         meta: format!("{} pinned", cfg.pinned.len()),
         rows,
         empty: ("No pinned apps yet".into(), "Pin the apps you open most in Nonet settings, under Wheel.".into()),
+        footer: "Click or press Enter to open.".into(),
+        ..Default::default()
+    }
+}
+
+fn folders_content(cfg: &Config) -> Content {
+    let rows = cfg
+        .folders
+        .iter()
+        .map(|a| Row {
+            icon: IconSpec::Shell { kind: nonet_core::Kind::Folder, target: a.target.clone(), name: a.name.clone() },
+            title: a.name.clone(),
+            sub: String::new(),
+            right: String::new(),
+            removable: false,
+        })
+        .collect();
+    Content {
+        title: "Folders".into(),
+        meta: format!("{} pinned", cfg.folders.len()),
+        rows,
+        empty: ("No pinned folders yet".into(), "Pin the folders you open most in Nonet settings, under Features.".into()),
         footer: "Click or press Enter to open.".into(),
         ..Default::default()
     }
@@ -313,7 +356,7 @@ fn open_at(kind: Kind, cfg: &Config, standalone: bool) {
     crate::trace!("panel open {:?}", kind);
     TEXT.store(kind.is_text(), Relaxed);
     wheel::TEXT_FOCUS.store(kind.is_text(), Relaxed);
-    PASS.store(kind == Kind::Shelf, Relaxed);
+    PASS.store(kind.draggable(), Relaxed);
     if kind == Kind::Shelf {
         crate::shelf::register_target(hwnd, crate::shelf::Area::Panel);
     }
@@ -714,6 +757,17 @@ fn activate(idx: usize, ctrl: bool) {
             crate::close_wheel();
             crate::shelf::open(idx);
         }
+        Kind::Downloads => {
+            crate::close_wheel();
+            crate::downloads::open(idx);
+        }
+        Kind::Folders => {
+            let target = crate::app::with(|a| a.cfg.folders.get(idx).map(|p| p.target.clone())).flatten();
+            crate::close_wheel();
+            if let Some(t) = target {
+                crate::launch::open(&t, "");
+            }
+        }
         Kind::Note => {
             if ctrl {
                 save_note(&query);
@@ -769,6 +823,8 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
             c.rows.push(r);
         }
         (c, "")
+    } else if kind == "downloads" {
+        (crate::downloads::content(&Config::default()), "")
     } else if kind == "apps" {
         let mut c = Content { title: "Apps".into(), meta: "3 pinned".into(), footer: "Click or press Enter to open.".into(), ..Default::default() };
         for (n, t) in [("Visual Studio Code", "C:\\Program Files\\Microsoft VS Code\\Code.exe"), ("Chrome", "chrome.exe"), ("Notepad", "notepad.exe")] {
@@ -786,7 +842,7 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
                     file("Invoice template.docx", "C:\\Users\\you\\Downloads", false),
                     file("inventory.xlsx", "D:\\Work", false),
                 ],
-                footer: "Enter opens. Ctrl+Enter shows in folder.".into(),
+                footer: "Enter opens. Ctrl+Enter goes inside a folder.".into(),
                 ..Default::default()
             },
             "inv",

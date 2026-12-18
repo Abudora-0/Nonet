@@ -70,6 +70,8 @@ $cfg = Join-Path $work "config.toml"
 [general]
 start_with_windows = false
 disable_in_fullscreen = false
+[search]
+roots = ["$($work.Replace('\', '/'))"]
 "@ | Set-Content $cfg -Encoding utf8
 $logdir = Join-Path $work "appdata"; New-Item -ItemType Directory $logdir | Out-Null
 $log = Join-Path $logdir "Nonet\nonet.log"
@@ -127,7 +129,7 @@ try {
   Check "search panel opens with recents" ((Log) -match 'search q="" ')
   foreach ($vk in 0x52, 0x45, 0x50) { Tap $vk }
   WaitLog 'search q="rep"' 2000
-  Check "typed letters reach the panel" ((Log) -match 'search q="rep" hits=2 everything=true')
+  Check "typed letters reach the panel" ((Log) -match 'search q="rep" hits=2 source=everything')
   Check "typed letters are swallowed" ([In]::Seen.ToString() -notmatch 'K52|K45|K50')
   Check "Everything received the query" ([FakeEverything]::LastQuery -eq 'rep')
   Tap 0x08; WaitLog 'search q="re"' 2000
@@ -140,8 +142,8 @@ try {
   [FakeEverything]::Stop(); Pump 300
   OpenSlice 0 'panel open Search'
   foreach ($vk in 0x52, 0x45) { Tap $vk }
-  WaitLog 'everything=false' 2000
-  Check "falls back when Everything is missing" ((Log) -match 'search q="re" hits=\d+ everything=false')
+  WaitLog 'source=index' 4000
+  Check "falls back to the file index when Everything is missing" ((Log) -match 'search q="re" hits=\d+ source=index')
   [In]::Key(0x1B, $true); [In]::Key(0x1B, $false); Pump 300
   Check "Esc closes the wheel and panel" ((Log) -match 'wheel close')
 }

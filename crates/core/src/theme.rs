@@ -167,16 +167,47 @@ pub const OUTER_R: f32 = 200.0;
 pub const ACCENT_ARC_R: f32 = 74.0;
 pub const LABEL_R: f32 = 141.0;
 
-pub const SLICES: [(&str, &str); 8] = [
-    ("Search", "Files and recents"),
-    ("Switch", "Jump to a window"),
-    ("Clipboard", "Last 25 copies"),
-    ("Screenshot", "Capture an area"),
-    ("Apps", "Pinned apps"),
-    ("Media", "Volume and mic"),
-    ("Shelf", "Move files"),
-    ("Quick note", "Jot one line"),
+/// A thing the wheel can hold. The wheel shows up to `SLOTS` of them.
+pub struct Feature {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub hint: &'static str,
+}
+
+pub const SLOTS: usize = 8;
+
+pub const FEATURES: [Feature; 10] = [
+    Feature { id: "search", name: "Search", hint: "Files and recents" },
+    Feature { id: "switch", name: "Switch", hint: "Jump to a window" },
+    Feature { id: "clipboard", name: "Clipboard", hint: "Recent copies" },
+    Feature { id: "screenshot", name: "Screenshot", hint: "Capture an area" },
+    Feature { id: "apps", name: "Apps", hint: "Pinned apps" },
+    Feature { id: "media", name: "Media", hint: "Volume and mic" },
+    Feature { id: "shelf", name: "Shelf", hint: "Move files" },
+    Feature { id: "note", name: "Quick note", hint: "Jot one line" },
+    Feature { id: "downloads", name: "Downloads", hint: "Latest downloads" },
+    Feature { id: "folders", name: "Folders", hint: "Pinned folders" },
 ];
+
+pub const DEFAULT_SLOTS: [&str; SLOTS] = ["search", "switch", "clipboard", "screenshot", "apps", "media", "shelf", "note"];
+
+pub fn feature(id: &str) -> Option<&'static Feature> {
+    FEATURES.iter().find(|f| f.id == id)
+}
+
+/// Keeps known ids once each, in order, up to `SLOTS`. Nothing left means the defaults.
+pub fn normalize_slots(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in list {
+        if feature(id).is_some() && !out.iter().any(|o| o == id) && out.len() < SLOTS {
+            out.push(id.clone());
+        }
+    }
+    if out.is_empty() {
+        out = DEFAULT_SLOTS.iter().map(|s| s.to_string()).collect();
+    }
+    out
+}
 
 #[cfg(test)]
 mod tests {
@@ -190,6 +221,15 @@ mod tests {
                 assert_eq!(p.accent.0, t.accent, "{}", t.id);
             }
         }
+    }
+
+    #[test]
+    fn slots_are_cleaned_up() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(normalize_slots(&l(&["apps", "nope", "apps", "note"])), l(&["apps", "note"]));
+        assert_eq!(normalize_slots(&l(&[])).len(), SLOTS);
+        let many: Vec<String> = FEATURES.iter().map(|f| f.id.to_string()).collect();
+        assert_eq!(normalize_slots(&many).len(), SLOTS);
     }
 
     #[test]

@@ -16,6 +16,14 @@ export struct AppRow {
     has-icon: bool,
 }
 
+export struct FeatureRow {
+    name: string,
+    hint: string,
+    on: bool,
+    // Position among the features that are on, or -1.
+    slot: int,
+}
+
 export struct PinRow {
     name: string,
     target: string,
@@ -45,6 +53,12 @@ export global Settings {
     in-out property <bool> touchpad-tap;
     in-out property <bool> search-index;
     in-out property <bool> search-slash;
+    in property <[FeatureRow]> features;
+    in property <string> features-status;
+    in property <[PinRow]> folders;
+    callback feature-toggle(int);
+    callback feature-move(int, int);
+    callback remove-folder(int);
     in property <[string]> search-roots;
     in property <[string]> search-skip;
     callback list-remove(string, int);
@@ -336,23 +350,6 @@ export component WheelPage inherits VerticalLayout {
                         }
                     }
                     Rectangle { height: 8px; }
-                    Section { text: "Apps slice"; }
-                    for p[i] in Settings.pinned: SettingRow {
-                        title: p.name;
-                        help: p.target;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Tile { letter: p.letter; tint: p.tint; icon: p.icon; has-icon: p.has-icon; size: 28px; y: 0px; }
-                            IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-pinned(i); } }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        QuietButton { width: 160px; text: "Pin an app"; clicked => { Settings.act("add-pinned"); } }
-                        Rectangle { width: 8px; }
-                        QuietButton { width: 200px; text: "Pick from installed apps"; clicked => { Settings.act("open-apps-pin"); } }
-                    }
-                    Rectangle { height: 8px; }
                     Section { text: "Do not open in these apps"; }
                     for e[i] in Settings.excluded: SettingRow {
                         title: e;
@@ -396,6 +393,65 @@ export component ClipboardPage inherits VerticalLayout {
                 title: "Largest image to keep";
                 help: "Bigger images are skipped so memory stays small.";
                 Stepper { value: Settings.max-image-mb; lo: 1; hi: 32; step: 1; unit: " MB"; changed(v) => { Settings.set-int("max_image_mb", v); } }
+            }
+        }
+    }
+}
+
+export component FeaturesPage inherits VerticalLayout {
+    PageTitle { title: "Features"; sub: "The wheel holds eight. Choose which ones, and in what order, clockwise from the top."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            Note { text: Settings.features-status; }
+            for f[i] in Settings.features: SettingRow {
+                title: f.name;
+                help: f.hint;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    if f.on: IconButton { d: "M6 14l6-6 6 6"; clicked => { Settings.feature-move(i, -1); } }
+                    if f.on: IconButton { d: "M6 10l6 6 6-6"; clicked => { Settings.feature-move(i, 1); } }
+                    VerticalLayout {
+                        alignment: center;
+                        NSwitch { checked: f.on; toggled(v) => { Settings.feature-toggle(i); } }
+                    }
+                }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Apps slice"; }
+            for p[i] in Settings.pinned: SettingRow {
+                title: p.name;
+                help: p.target;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Tile { letter: p.letter; tint: p.tint; icon: p.icon; has-icon: p.has-icon; size: 28px; y: 0px; }
+                    IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-pinned(i); } }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                QuietButton { width: 160px; text: "Pin an app"; clicked => { Settings.act("add-pinned"); } }
+                Rectangle { width: 8px; }
+                QuietButton { width: 200px; text: "Pick from installed apps"; clicked => { Settings.act("open-apps-pin"); } }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Folders slice"; }
+            for p[i] in Settings.folders: SettingRow {
+                title: p.name;
+                help: p.target;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Tile { letter: p.letter; tint: p.tint; icon: p.icon; has-icon: p.has-icon; size: 28px; y: 0px; }
+                    IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-folder(i); } }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                QuietButton { width: 160px; text: "Pin a folder"; clicked => { Settings.act("add-folder"); } }
             }
         }
     }
