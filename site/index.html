@@ -216,7 +216,7 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   <div class="wrap">
     <div class="head">
       <p class="eyebrow">What is on the wheel</p>
-      <h2 style="margin-top:12px">Eight things you reach for all day.</h2>
+      <h2 style="margin-top:12px">Ten things to reach for, eight on the wheel at a time.</h2>
     </div>
     <div class="cards" id="cards"></div>
   </div>
@@ -243,7 +243,7 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
     <div class="head">
       <p class="eyebrow">Settings</p>
       <h2 style="margin-top:12px">Your own codes, your own wheel.</h2>
-      <p>The settings window follows the Windows look and switches with light and dark mode, or pick one of eight themes and an optional Liquid glass look. Pick the hold time, change the hotkey, pin your apps, and list programs where the wheel should stay closed.</p>
+      <p>The settings window follows the Windows look and switches with light and dark mode, or pick one of twelve themes and an optional Liquid glass look. Pick the hold time, change the hotkey, pin your apps, and list programs where the wheel should stay closed.</p>
     </div>
     <div class="shots">
       <img src="img/settings-numpad.png" alt="The Numpad page of Nonet settings" loading="lazy">
@@ -404,8 +404,12 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   place(stage.clientWidth * .5, stage.clientHeight * .36); setHot(0); showPane(0);
   window.addEventListener("resize", function () { if (!down) { place(stage.clientWidth * .5, stage.clientHeight * .36); } });
 
+  var EXTRA = [
+    { n: "Downloads", p: "M12 4v10M8 10.5l4 4 4-4M5 19h14", d: "The 30 latest downloaded files. Click to open, or drag one out into a folder to move it." },
+    { n: "Folders", p: "M3 7h7l2 2h9v10H3zM3 11h18", d: "Your pinned folders, one click away. Swap any feature in or out on the Features page." }
+  ];
   var cards = document.getElementById("cards");
-  SLICES.forEach(function (sl) {
+  SLICES.concat(EXTRA).forEach(function (sl) {
     var c = document.createElement("div"); c.className = "card";
     var s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 24 24");
     var p = document.createElementNS(NS, "path"); p.setAttribute("d", sl.p); s.appendChild(p); c.appendChild(s);

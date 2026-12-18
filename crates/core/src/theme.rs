@@ -90,7 +90,7 @@ pub struct ThemeInfo {
     pub accent: u32,
 }
 
-pub const THEMES: [ThemeInfo; 8] = [
+pub const THEMES: [ThemeInfo; 12] = [
     ThemeInfo { id: "system", name: "System", swatch: 0x808080, accent: 0x5B3FC4 },
     ThemeInfo { id: "light", name: "Light", swatch: 0xF3F3F3, accent: 0x5B3FC4 },
     ThemeInfo { id: "dark", name: "Dark", swatch: 0x202020, accent: 0xB9A6FF },
@@ -99,6 +99,10 @@ pub const THEMES: [ThemeInfo; 8] = [
     ThemeInfo { id: "ember", name: "Ember", swatch: 0x261B17, accent: 0xFF9F6B },
     ThemeInfo { id: "rose", name: "Rose", swatch: 0xFAF1F4, accent: 0xC2255C },
     ThemeInfo { id: "ocean", name: "Ocean", swatch: 0xEEF6FA, accent: 0x0B6FA4 },
+    ThemeInfo { id: "dusk", name: "Dusk", swatch: 0x1A1426, accent: 0xC49BFF },
+    ThemeInfo { id: "graphite", name: "Graphite", swatch: 0x17181A, accent: 0x4DD0C8 },
+    ThemeInfo { id: "sand", name: "Sand", swatch: 0xF3EEE4, accent: 0x9A5B13 },
+    ThemeInfo { id: "mint", name: "Mint", swatch: 0xEAF5EF, accent: 0x13795B },
 ];
 
 pub fn theme_index(id: &str) -> usize {
@@ -138,6 +142,10 @@ pub fn resolve(id: &str, system_dark: bool) -> Palette {
         "ember" => tinted(DARK, 0x1E1512, 0x2D211C, 0x281D18, 0x2A1E1A, 0x35261F, 0x231915, 0xFFF1E8, 0xD3B8A8, 0xFF9F6B, 0x2A1408),
         "rose" => tinted(LIGHT, 0xF8EEF1, 0xFFFFFF, 0xFDF8F9, 0xFBF4F6, 0xFFFFFF, 0xF3E8EC, 0x2A1A20, 0x6B5560, 0xC2255C, 0xFFFFFF),
         "ocean" => tinted(LIGHT, 0xEAF3F8, 0xFFFFFF, 0xF8FBFD, 0xF2F8FB, 0xFFFFFF, 0xE6F0F5, 0x12232D, 0x4E6572, 0x0B6FA4, 0xFFFFFF),
+        "dusk" => tinted(DARK, 0x1A1426, 0x261D36, 0x211A2F, 0x231B32, 0x2A2040, 0x1D1630, 0xF1EBFF, 0xB9AED6, 0xC49BFF, 0x1A0B33),
+        "graphite" => tinted(DARK, 0x17181A, 0x232528, 0x1F2124, 0x1F2124, 0x2A2D31, 0x1A1B1D, 0xECEEF0, 0xA3A9B0, 0x4DD0C8, 0x062624),
+        "sand" => tinted(LIGHT, 0xF3EEE4, 0xFFFDF8, 0xFAF6EE, 0xF8F3EA, 0xFFFDF8, 0xEDE6D8, 0x2B2417, 0x6B6252, 0x9A5B13, 0xFFFFFF),
+        "mint" => tinted(LIGHT, 0xEAF5EF, 0xFFFFFF, 0xF7FCF9, 0xF1F9F5, 0xFFFFFF, 0xE3F0E8, 0x10261B, 0x4B6557, 0x13795B, 0xFFFFFF),
         _ => palette(system_dark),
     }
 }

@@ -125,7 +125,7 @@ pub fn paint(c: &Canvas, v: &View) {
 
     let lit = v.hover.or(v.selected);
     if let Some(k) = lit {
-        c.fill_path_rounded(&slice_path(cx, cy, k), 4.0, p.hover);
+        c.fill_path_rounded(&slice_path(cx, cy, k), 4.0, Rgba(p.accent.0, if p.dark { 0.20 } else { 0.13 }));
         c.path(&accent_arc(cx, cy, k), None, Some((p.accent, 3.5)));
     }
     for (k, f) in v.slots.iter().enumerate() {

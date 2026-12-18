@@ -120,7 +120,7 @@ component PageTitle inherits VerticalLayout {
 component Section inherits Text {
     font-size: 13px;
     font-weight: 600;
-    color: Theme.secondary;
+    color: Theme.accent;
 }
 
 export component Segmented inherits Rectangle {
@@ -539,7 +539,7 @@ export component AppearancePage inherits VerticalLayout {
             }
             Rectangle { height: 4px; }
             Rectangle {
-                height: 202px;
+                height: ceil(Settings.themes.length / 4) * 106px;
                 for tc[i] in Settings.themes: Rectangle {
                     x: mod(i, 4) * 134px;
                     y: floor(i / 4) * 106px;

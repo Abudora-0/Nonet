@@ -24,7 +24,7 @@
   <img alt="No network calls" src="https://img.shields.io/badge/network-none-5B3FC4">
 </p>
 
-Nonet is a small Windows utility with two ways to open things. Hold the middle mouse button and a wheel appears under the pointer. Or tap 0 on the numpad and type a short code. The code opens an app, a folder, a file or a website.
+Nonet is a small Windows utility with three ways to open things. Hold the middle mouse button and a wheel appears under the pointer. Tap 0 on the numpad and type a short code to open an app, a folder, a file or a website. Or press numpad / to search every file on the PC.
 
 It is meant to feel like part of Windows and to run well on a budget laptop. The agent that does the work uses about 6 MB of memory while idle and no measurable CPU.
 
@@ -43,29 +43,38 @@ Hold the middle mouse button for 200 ms and the wheel opens. Move toward a slice
 
 If you have no middle button, press Alt + ` to open the same wheel and click a slice. The hotkey can be changed in settings. On a precision touchpad, a three-finger tap opens the wheel too. Windows runs its own action on that tap (Search by default), so set Three-finger tap to Nothing under Touchpad, Advanced gestures.
 
-The eight slices run clockwise from the top:
+The wheel holds eight slices, clockwise from the top. Which features sit on it, and in what order, is your choice on the Features page of the settings. Ten are available:
 
-| Slice | What it does |
+| Feature | What it does |
 | --- | --- |
-| Search | Searches files through [Everything](https://www.voidtools.com/) and lists recent files before you type. Enter opens a result, Ctrl+Enter shows it in its folder. |
+| Search | Searches files and lists recent files before you type. Enter opens a result, Ctrl+Enter shows it in its folder, or goes inside it when it is a folder. |
 | Switch | Lists open windows and brings the one you pick to the front. |
 | Clipboard | Keeps the last 25 copies (text, images and files) in memory. Clicking one pastes it into the window you came from. |
 | Screenshot | Starts Windows screen clipping. |
-| Apps | Opens the apps you pinned. |
+| Apps | Opens the apps you pinned. The picker lists every installed app, so you never hunt for an exe. |
 | Media | Play, pause, next, previous, volume and microphone mute. |
 | Shelf | A temporary holding spot for files. You can open the wheel in the middle of a drag and drop onto it. |
 | Quick note | Appends one line with a time stamp to a text file. |
+| Downloads | The 30 latest downloaded files. Click one to open it, or drag it out into a folder to move it. |
+| Folders | Your pinned folders, one click away. |
 
 Typing a numpad code while the wheel is open runs it when you release the button or press Enter, depending on a setting.
 
 ### Numpad codes
 
-Tap 0, then type one to three digits from 1 to 9. That gives 819 possible codes. A pop-up narrows to the matching shortcuts as you type. The code runs when you pause, press Enter, or type the third digit. You can also hold 0, type, and release it. A lone 0 still types a 0 after a short wait, and a number such as 1005 types normally. The settings let you pick tap only, hold only, or both, and set the pause.
+Tap 0, then type one to three digits from 1 to 9. That gives 819 possible codes. A pop-up narrows to the matching shortcuts as you type. The code runs when you pause, press Enter, or type the third digit. You can also hold 0, type, and release it. A lone 0 still types a 0 after a short wait, and a number such as 1005 types normally. The settings let you pick tap only, hold only, or both, and set the pause. A fourth mode, No 0, skips the 0 entirely: you type the code on the numpad and Nonet only holds back digits that start one of your codes, so ordinary numbers still pass through.
 
-Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
+### Search
+
+Press numpad / anywhere and a search box opens, separate from the wheel. It looks through every drive, skips system folders such as Windows and Program Files, and includes AppData. Type the name of a folder and press Ctrl+Enter to search only inside it, and Backspace on an empty box to step back out. The results come from a small file index that Nonet builds in the background when Search opens and frees a few minutes after it closes. If [Everything](https://www.voidtools.com/) is running, Nonet uses it instead. The folders to search and to skip are set on the Search page.
+
+## Settings
+
+The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
 
 <p align="center">
   <img src="assets/screens/settings-numpad.png" alt="The Numpad page of the settings window" width="640">
+  <img src="assets/screens/settings-features.png" alt="The Features page of the settings window" width="640">
 </p>
 
 ## Install
@@ -93,7 +102,7 @@ Numbers from the release build on a Windows 11 development PC:
 | Idle memory (private) | under 15 MB | 6 MB (1.2 MB working set) |
 | Idle CPU | about 0% | 0% over 20 s |
 | Wheel visible after trigger | under 100 ms | 20 to 70 ms |
-| Installed size | under 10 MB | 9.0 MB |
+| Installed size | under 10 MB | 9.4 MB |
 
 Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these checks.
 
@@ -104,7 +113,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 - The shelf stores references to files, never copies. Settings, notes and the shelf live in `%APPDATA%\Nonet`.
 - The triggers may not work while a window running as administrator has focus.
 - Nonet turns itself off in full-screen apps and games.
-- File search needs Everything to be running. Without it, search still shows and filters recent files.
+- Search keeps a file index in memory while it is open, roughly tens of MB on a large disk, and frees it a few minutes after you close it. Turn the index off on the Search page to fall back to recent files.
 - The Everything connection has been tested against a stand-in window that speaks its message protocol, not against a real Everything install.
 
 ## Project layout

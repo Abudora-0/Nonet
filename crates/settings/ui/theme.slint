@@ -29,6 +29,10 @@ export global Theme {
     out property <color> hover: dark ? #FFFFFF13 : #0000000E;
     out property <color> accent: custom ? c-accent : dark ? #B9A6FF : #5B3FC4;
     out property <color> on-accent: custom ? c-on-accent : dark ? #1A1A1A : #FFFFFF;
+    // The content pane sits one step off the window, and the glow gives each theme a mood.
+    out property <color> pane: custom ? c-card-alt : dark ? #262626 : #F9F9F9;
+    out property <color> glow: accent.with-alpha(dark ? 0.18 : 0.10);
+    out property <color> tint: accent.with-alpha(dark ? 0.16 : 0.10);
     out property <color> edge: #8A8A8A;
     out property <color> ok: custom ? c-ok : dark ? #6CCB5F : #0F6B0F;
     out property <color> error: custom ? c-error : dark ? #FF99A4 : #B3261E;

@@ -13,7 +13,7 @@ component NavItem inherits Rectangle {
     callback clicked;
     height: 40px;
     border-radius: 5px;
-    background: root.active || ta.has-hover ? Theme.hover : transparent;
+    background: root.active ? Theme.tint : ta.has-hover ? Theme.hover : transparent;
     if root.active: Rectangle {
         x: 0px;
         y: 11px;
@@ -27,6 +27,7 @@ component NavItem inherits Rectangle {
         x: 44px;
         text: root.label;
         font-size: 14px;
+        font-weight: root.active ? 600 : 400;
         color: Theme.text;
         vertical-alignment: center;
         height: parent.height;
@@ -83,16 +84,18 @@ export component AppWindow inherits Window {
     callback save;
     callback cancel-edit;
 
+    Rectangle {
+        // A soft wash of the accent from the top left corner.
+        background: @linear-gradient(150deg, Theme.glow 0%, transparent 42%);
+    }
     VerticalLayout {
-        Rectangle { height: 8px; }
         HorizontalLayout {
             padding-left: 8px;
-            padding-right: 28px;
-            spacing: 24px;
+            spacing: 8px;
             VerticalLayout {
                 width: 200px;
                 spacing: 2px;
-                padding-top: 4px;
+                padding-top: 16px;
                 NavItem { label: "General"; d: "M12 9a3 3 0 1 0 0.01 0ZM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"; active: root.page == 0; clicked => { root.page = 0; } }
                 NavItem { label: "Wheel"; d: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z"; active: root.page == 1; clicked => { root.page = 1; } }
                 NavItem { label: "Features"; d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"; active: root.page == 7; clicked => { root.page = 7; } }
@@ -103,10 +106,17 @@ export component AppWindow inherits Window {
                 NavItem { label: "Appearance"; d: "M12 3a9 9 0 1 0 0 18ZM12 3v18"; active: root.page == 6; clicked => { root.page = 6; } }
                 Rectangle { vertical-stretch: 1; }
             }
-            VerticalLayout {
+            Rectangle {
                 horizontal-stretch: 1;
-                padding-top: 4px;
-                padding-bottom: 28px;
+                background: Theme.pane;
+                border-top-left-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.border;
+                VerticalLayout {
+                padding-left: 28px;
+                padding-right: 24px;
+                padding-top: 20px;
+                padding-bottom: 20px;
                 if root.page == 2: NumpadPage {
                     rows: root.rows;
                     subtitle: root.subtitle;
@@ -147,6 +157,7 @@ export component AppWindow inherits Window {
                 if root.page == 5: ShelfPage { }
                 if root.page == 6: AppearancePage { }
                 if root.page == 7: FeaturesPage { }
+                }
             }
         }
     }
