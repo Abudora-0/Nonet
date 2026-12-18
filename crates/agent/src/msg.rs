@@ -19,6 +19,8 @@ pub const WM_PANEL_KEY: u32 = WM_APP + 17; // wparam: vk, lparam: 1 when Ctrl is
 pub const WM_ICONS_READY: u32 = WM_APP + 18;
 pub const WM_INDEX: u32 = WM_APP + 19; // wparam: 1 when the scan has finished
 pub const WM_SEARCH_TOGGLE: u32 = WM_APP + 20;
+pub const WM_DOWNLOADS: u32 = WM_APP + 22; // the recent downloads scan finished
+pub const WM_VOICE_STOP: u32 = WM_APP + 21; // from the recording card's Stop button
 
 pub const TIMER_NUMPAD_HOLD: usize = 1;
 pub const TIMER_MIDDLE_HOLD: usize = 2;

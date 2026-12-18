@@ -13,11 +13,16 @@ start_with_windows = false
 disable_in_fullscreen = false
 [wheel]
 slots = ["voice", "create"]
+[storage]
+memo_dir = '$work\memos'
+[[create]]
+name = "Python script"
+file = "main.py"
 "@ | Set-Content $cfg -Encoding utf8
 $logdir = Join-Path $work "appdata"; New-Item -ItemType Directory $logdir | Out-Null
 $log = Join-Path $logdir "Nonet\nonet.log"
 $made = Join-Path $work "made"; New-Item -ItemType Directory $made | Out-Null
-$rec = Join-Path $logdir "Nonet\recordings"
+$rec = Join-Path $work "memos"
 
 if (Get-Process nonet -ErrorAction SilentlyContinue) { Write-Host "Quit the running Nonet first: this test would clash with it."; exit 3 }
 [In]::InstallSinks()
@@ -51,9 +56,11 @@ try {
   Tap 0x0D; WaitLog 'voice start' 3000
   Check "Enter starts a recording" ((Log) -match 'voice start' -or (Log) -match 'Could not record')
   if ((Log) -match 'voice start') {
+    Check "recording card is shown" ((Log) -match 'pill shown')
     Pump 1600
     OpenSlice 0 'panel open Voice'
     Tap 0x0D; WaitLog 'voice saved' 4000
+    Check "card goes away after stopping" ((Log) -match 'pill hidden')
     $wav = Get-ChildItem $rec -Filter *.wav -ErrorAction SilentlyContinue | Select-Object -First 1
     Check "stopping saves a wav file" ($wav -and $wav.Length -gt 20000)
   } else { "SKIP  no microphone on this PC" }
@@ -70,6 +77,12 @@ try {
   OpenSlice 1 'panel open Create'
   Tap 0x28; Tap 0x0D; WaitLog 'create ' 3000
   Check "a second one gets a free name" (Test-Path (Join-Path $made 'New text document (2).txt'))
+  # A custom item from the config sits after the built-in rows; a typed name keeps its extension.
+  OpenSlice 1 'panel open Create'
+  foreach ($vk in 0x54, 0x4F, 0x4F, 0x4C) { Tap $vk }
+  1..4 | ForEach-Object { Tap 0x28 }
+  Tap 0x0D; WaitLog 'create ' 3000
+  Check "custom item uses the typed name and its extension" (Test-Path (Join-Path $made 'tool.py'))
 } finally {
   Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue
   

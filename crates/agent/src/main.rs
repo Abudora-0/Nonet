@@ -18,6 +18,7 @@ mod msg;
 mod note;
 mod numpad;
 mod panel;
+mod pill;
 mod popup;
 mod search;
 mod shelf;
@@ -130,6 +131,7 @@ fn preview(args: &[String]) {
         "popup" => popup::preview(&out, &code, pal, scale, false),
         "message" => popup::preview(&out, &code, pal, scale, true),
         "wheel" => wheel::preview(&out, hover, pal, scale),
+        "pill" => pill::preview(&out, pal, scale),
         "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" | "voice" | "create" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
@@ -217,6 +219,10 @@ fn open_settings(page: &str) {
         if !page.is_empty() {
             cmd.arg("--page").arg(page);
         }
+        // Lets the settings window come to the front when it starts or is already open.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX);
+        }
         let _ = cmd.spawn();
     }
 }
@@ -239,6 +245,14 @@ fn run_code(code: &str) {
 fn schedule_panel_refresh() {
     if let Some(h) = app::with(|a| a.hwnd) {
         unsafe { SetTimer(Some(h), TIMER_PANEL_REFRESH, 160, None) };
+    }
+}
+
+/// Ends the voice memo, takes the recording card away and says where the file went.
+fn stop_memo() {
+    pill::hide();
+    if let (Some(path), Some(cfg)) = (voice::stop(), app::with(|a| a.cfg.clone())) {
+        popup::show_message(&cfg, "", "Memo saved", &path.to_string_lossy());
     }
 }
 
@@ -427,6 +441,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             toggle_search();
             LRESULT(0)
         }
+        WM_DOWNLOADS => {
+            panel::refresh_downloads();
+            LRESULT(0)
+        }
         WM_INDEX => {
             panel::refresh_search();
             LRESULT(0)
@@ -495,6 +513,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let cfg = Config::load();
             app::with(|a| a.cfg = cfg);
             apply_config(hwnd);
+            LRESULT(0)
+        }
+        WM_VOICE_STOP => {
+            stop_memo();
             LRESULT(0)
         }
         WM_SHOW_SETTINGS => {

@@ -78,11 +78,15 @@ export component Tile inherits Rectangle {
 
 export component NSwitch inherits Rectangle {
     in-out property <bool> checked;
+    // When true the owner decides the state: a click only reports the wish, so a model that
+    // changes the value from outside keeps the switch in step.
+    in property <bool> controlled: false;
     callback toggled(bool);
     width: 40px;
     height: 20px;
     border-radius: 10px;
     background: root.checked ? Theme.accent : transparent;
+    animate background { duration: 140ms; easing: ease-out; }
     border-width: root.checked ? 0px : 1px;
     border-color: Theme.edge;
     Rectangle {
@@ -92,13 +96,18 @@ export component NSwitch inherits Rectangle {
         y: 4px;
         x: root.checked ? 24px : 4px;
         background: root.checked ? Theme.on-accent : Theme.secondary;
-        animate x { duration: 120ms; easing: ease-out; }
+        animate x { duration: 140ms; easing: ease-out; }
+        animate background { duration: 140ms; }
     }
     TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            if (root.controlled) {
+                root.toggled(!root.checked);
+            } else {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
         }
     }
 }

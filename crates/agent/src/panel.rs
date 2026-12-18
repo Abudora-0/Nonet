@@ -194,6 +194,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let path = if downloads { crate::downloads::item(row) } else { crate::shelf::item(row) };
                     if let Some(path) = path {
                         crate::shelf::drag_out_path(path, downloads);
+                        if downloads {
+                            crate::downloads::invalidate();
+                        }
                         refresh_open();
                     }
                 }
@@ -633,6 +636,15 @@ pub fn refresh_search() {
     });
 }
 
+/// A background scan of recent downloads finished: redraw the panel if it is showing them.
+pub fn refresh_downloads() {
+    with_live(|l| {
+        if l.kind == Kind::Downloads {
+            refresh(l);
+        }
+    });
+}
+
 pub fn refresh_open() {
     with_live(refresh);
 }
@@ -796,13 +808,10 @@ fn voice_click(idx: usize) {
             crate::close_wheel();
             let Some(cfg) = cfg else { return };
             if crate::voice::is_recording() {
-                match crate::voice::stop() {
-                    Some(path) => popup::show_message(&cfg, "", "Memo saved", &path.to_string_lossy()),
-                    None => {}
-                }
+                crate::stop_memo();
             } else {
                 match crate::voice::start() {
-                    Ok(_) => popup::show_message(&cfg, "", "Recording", "Open the wheel and choose Voice memo to stop."),
+                    Ok(_) => crate::pill::show(&cfg),
                     Err(e) => popup::show_message(&cfg, "", "Could not record", &e),
                 }
             }

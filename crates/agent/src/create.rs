@@ -114,7 +114,7 @@ pub fn content(query: &str) -> Content {
     }
     let dir = WHERE_.with(|w| w.borrow().clone());
     let typed = query.trim();
-    let rows = ITEMS
+    let mut rows: Vec<Row> = ITEMS
         .iter()
         .map(|it| Row {
             icon: IconSpec::Glyph(it.glyph),
@@ -124,6 +124,15 @@ pub fn content(query: &str) -> Content {
             removable: false,
         })
         .collect();
+    for it in custom() {
+        rows.push(Row {
+            icon: IconSpec::file(&it.file, false),
+            title: it.name.clone(),
+            sub: if typed.is_empty() { format!("A new {}", it.file) } else { format!("Named \"{}\"", with_ext(typed, &it.file)) },
+            right: String::new(),
+            removable: false,
+        });
+    }
     Content {
         title: "Create".into(),
         input: Some("Name it, or leave empty".into()),
@@ -158,12 +167,15 @@ fn today() -> String {
 
 /// Makes the item for row `idx`. Returns the new path, or a sentence for the user.
 pub fn make(idx: usize, typed: &str) -> Result<PathBuf, String> {
-    let item = ITEMS.get(idx).ok_or("Nothing to create.")?;
     let dir = WHERE_.with(|w| w.borrow().clone());
     if !dir.is_dir() {
         return Err("That folder is gone.".into());
     }
     let name = clean(typed);
+    if idx >= ITEMS.len() {
+        return make_custom(&dir, &custom().get(idx - ITEMS.len()).ok_or("Nothing to create.")?.clone(), &name);
+    }
+    let item = &ITEMS[idx];
     let path = match item.file {
         None if item.title == "Folder for today" => free(&dir, &if name.is_empty() { today() } else { format!("{} {}", today(), name) }, None),
         None => free(&dir, if name.is_empty() { "New folder" } else { &name }, None),
@@ -174,6 +186,38 @@ pub fn make(idx: usize, typed: &str) -> Result<PathBuf, String> {
         Some(_) => std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ()),
     };
     made.map_err(|e| format!("Could not create it: {e}"))?;
+    crate::trace!("create {}", path.display());
+    Ok(path)
+}
+
+fn custom() -> Vec<nonet_core::CreateItem> {
+    crate::app::with(|a| a.cfg.create_items.clone()).unwrap_or_default()
+}
+
+/// "report" plus the extension of "x.docx" gives "report.docx". A name that has an extension is kept.
+fn with_ext(name: &str, default_file: &str) -> String {
+    if Path::new(name).extension().is_some() {
+        return name.to_string();
+    }
+    match Path::new(default_file).extension() {
+        Some(e) => format!("{name}.{}", e.to_string_lossy()),
+        None => name.to_string(),
+    }
+}
+
+fn make_custom(dir: &Path, item: &nonet_core::CreateItem, typed: &str) -> Result<PathBuf, String> {
+    let file = if typed.is_empty() { item.file.trim().to_string() } else { with_ext(typed, &item.file) };
+    let p = Path::new(&file);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| file.clone());
+    let ext = p.extension().map(|e| e.to_string_lossy().into_owned());
+    let path = free(dir, &stem, ext.as_deref());
+    let template = item.template.trim();
+    if template.is_empty() {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ())
+    } else {
+        std::fs::copy(template, &path).map(|_| ())
+    }
+    .map_err(|e| format!("Could not create it: {e}"))?;
     crate::trace!("create {}", path.display());
     Ok(path)
 }
@@ -195,6 +239,13 @@ mod tests {
         assert_eq!(path_from_url("file:///C:/My%20Docs/a"), Some(PathBuf::from("C:\\My Docs\\a")));
         assert_eq!(path_from_url("file://srv/share/x"), Some(PathBuf::from("\\\\srv\\share\\x")));
         assert_eq!(path_from_url("::{20D04FE0}"), None);
+    }
+
+    #[test]
+    fn custom_names_get_the_extension() {
+        assert_eq!(with_ext("report", "main.py"), "report.py");
+        assert_eq!(with_ext("a.txt", "main.py"), "a.txt");
+        assert_eq!(with_ext("x", "Makefile"), "x");
     }
 
     #[test]

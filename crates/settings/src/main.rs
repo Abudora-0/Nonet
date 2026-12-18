@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPA
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+    BringWindowToTop, FindWindowW, IsIconic, IsZoomed, PostMessageW, SetForegroundWindow, ShowWindow, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL,
 };
 
 slint::include_modules!();
@@ -144,6 +144,21 @@ fn refresh_apps(ui: &AppWindow) {
     g.set_apps_status(status.into());
     APPS_VIEW.with(|v| *v.borrow_mut() = view);
     g.set_apps(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Shows the settings window full size and in front, whatever state it was left in.
+fn bring_forward() {
+    unsafe {
+        let Ok(h) = FindWindowW(None, w!("Nonet settings")) else { return };
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        if !IsZoomed(h).as_bool() {
+            let _ = ShowWindow(h, SW_MAXIMIZE);
+        }
+        let _ = BringWindowToTop(h);
+        let _ = SetForegroundWindow(h);
+    }
 }
 
 /// Swaps in icons that arrived after the picker list was built, without resetting its scroll.
@@ -399,6 +414,7 @@ fn apply_theme(ui: &AppWindow, id: &str) {
 
 /// Pushes the config into the shared Settings global used by the simple pages.
 fn sync_pages(ui: &AppWindow, cfg: &Config) {
+    use slint::Model;
     let g = ui.global::<Settings>();
     g.set_start_with_windows(cfg.general.start_with_windows);
     g.set_disable_in_fullscreen(cfg.general.disable_in_fullscreen);
@@ -476,18 +492,41 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
         .collect();
     g.set_folders(ModelRc::new(VecModel::from(folders)));
     let on = theme::normalize_slots(&cfg.wheel.slots);
-    let mut rows: Vec<FeatureRow> = Vec::new();
-    for (slot, id) in on.iter().enumerate() {
-        if let Some(f) = theme::feature(id) {
-            rows.push(FeatureRow { name: f.name.into(), hint: f.hint.into(), on: true, slot: slot as i32 });
+    // Rows keep the catalog order, so a switch flips in place and the knob can slide.
+    let rows: Vec<FeatureRow> = theme::FEATURES
+        .iter()
+        .map(|f| {
+            let slot = on.iter().position(|o| o == f.id).map(|p| p as i32).unwrap_or(-1);
+            FeatureRow { name: f.name.into(), hint: f.hint.into(), on: slot >= 0, slot }
+        })
+        .collect();
+    let model = g.get_features();
+    if model.row_count() == rows.len() {
+        for (i, r) in rows.into_iter().enumerate() {
+            model.set_row_data(i, r);
         }
+    } else {
+        g.set_features(ModelRc::new(VecModel::from(rows)));
     }
-    for f in theme::FEATURES.iter().filter(|f| !on.iter().any(|o| o == f.id)) {
-        rows.push(FeatureRow { name: f.name.into(), hint: f.hint.into(), on: false, slot: -1 });
-    }
-    g.set_features(ModelRc::new(VecModel::from(rows)));
+    g.set_notes_dir_view(shorten_middle(&cfg.notes_path().to_string_lossy(), 70).into());
+    g.set_memo_dir_view(shorten_middle(&cfg.memo_folder().to_string_lossy(), 70).into());
+    g.set_notes_custom(!cfg.storage.notes_dir.trim().is_empty());
+    g.set_memo_custom(!cfg.storage.memo_dir.trim().is_empty());
+    let items: Vec<PinRow> = cfg
+        .create_items
+        .iter()
+        .map(|c| PinRow {
+            name: c.name.clone().into(),
+            target: if c.template.trim().is_empty() { c.file.clone() } else { format!("{}  (from {})", c.file, shorten_middle(&c.template, 40)) }.into(),
+            letter: theme::tile_letter(&c.name).into(),
+            tint: color_of(theme::tile_color(&c.name)),
+            has_icon: false,
+            icon: Default::default(),
+        })
+        .collect();
+    g.set_create_items(ModelRc::new(VecModel::from(items)));
     if g.get_features_status().is_empty() {
-        g.set_features_status(format!("{} of {} on the wheel.", on.len(), theme::SLOTS).into());
+        g.set_features_status(format!("{} of {} on the wheel. Switch a feature on or off, and use the arrows to change its slot.", on.len(), theme::SLOTS).into());
     }
 }
 
@@ -557,12 +596,7 @@ fn main() {
         unsafe {
             let m = CreateMutexW(None, true, w!("Local\\NonetSettings"));
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(h) = FindWindowW(None, w!("Nonet settings")) {
-                    if IsIconic(h).as_bool() {
-                        let _ = ShowWindow(h, SW_RESTORE);
-                    }
-                    let _ = SetForegroundWindow(h);
-                }
+                bring_forward();
                 return;
             }
             std::mem::forget(m);
@@ -886,6 +920,41 @@ fn main() {
                         persist(&s);
                     }
                 }
+                "pick-notes-dir" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Folder for quick notes").pick_folder() {
+                        let mut s = st.borrow_mut();
+                        s.cfg.storage.notes_dir = p.to_string_lossy().to_string();
+                        persist(&s);
+                    }
+                }
+                "reset-notes-dir" => {
+                    let mut s = st.borrow_mut();
+                    s.cfg.storage.notes_dir.clear();
+                    persist(&s);
+                }
+                "pick-memo-dir" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Folder for voice memos").pick_folder() {
+                        let mut s = st.borrow_mut();
+                        s.cfg.storage.memo_dir = p.to_string_lossy().to_string();
+                        persist(&s);
+                    }
+                }
+                "reset-memo-dir" => {
+                    let mut s = st.borrow_mut();
+                    s.cfg.storage.memo_dir.clear();
+                    persist(&s);
+                }
+                "pick-create-template" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Start new files from").pick_file() {
+                        let g = ui.global::<Settings>();
+                        g.set_create_template(p.to_string_lossy().to_string().into());
+                        if g.get_create_file().trim().is_empty() {
+                            if let Some(n) = p.file_name() {
+                                g.set_create_file(n.to_string_lossy().to_string().into());
+                            }
+                        }
+                    }
+                }
                 "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {
                     if let Some(p) = pick_program("Pin an app") {
@@ -946,36 +1015,28 @@ fn main() {
         let (st, weak) = (st.clone(), ui.as_weak());
         g.on_feature_toggle(move |i| {
             let ui = weak.unwrap();
-            let status = {
+            let Some(feature) = theme::FEATURES.get(i as usize) else { return };
+            let msg = {
                 let mut s = st.borrow_mut();
                 let mut slots = theme::normalize_slots(&s.cfg.wheel.slots);
-                // Rows are the enabled features in slot order, then the disabled ones.
-                let order: Vec<&str> = slots
-                    .iter()
-                    .map(|x| x.as_str())
-                    .chain(theme::FEATURES.iter().map(|f| f.id).filter(|id| !slots.iter().any(|o| o == id)))
-                    .collect();
-                let Some(&id) = order.get(i as usize) else { return };
-                let id = id.to_string();
-                let msg = if let Some(pos) = slots.iter().position(|o| *o == id) {
+                let msg = if let Some(pos) = slots.iter().position(|o| o == feature.id) {
                     if slots.len() == 1 {
-                        "The wheel needs at least one feature.".to_string()
+                        format!("The wheel needs at least one feature, so {} stays on.", feature.name)
                     } else {
                         slots.remove(pos);
-                        String::new()
+                        format!("{} is off. {} of {} on the wheel.", feature.name, slots.len(), theme::SLOTS)
                     }
                 } else if slots.len() >= theme::SLOTS {
-                    format!("The wheel holds {}. Turn another feature off first.", theme::SLOTS)
+                    format!("The wheel holds {}. Turn another feature off to make room for {}.", theme::SLOTS, feature.name)
                 } else {
-                    slots.push(id);
-                    String::new()
+                    slots.push(feature.id.to_string());
+                    format!("{} is on, in slot {}. {} of {} on the wheel.", feature.name, slots.len(), slots.len(), theme::SLOTS)
                 };
                 s.cfg.wheel.slots = slots;
                 persist(&s);
                 msg
             };
-            let n = theme::normalize_slots(&st.borrow().cfg.wheel.slots).len();
-            ui.global::<Settings>().set_features_status(if status.is_empty() { format!("{n} of {} on the wheel.", theme::SLOTS) } else { status }.into());
+            ui.global::<Settings>().set_features_status(msg.into());
             rebuild(&ui, &st.borrow());
         });
     }
@@ -983,14 +1044,61 @@ fn main() {
         let (st, weak) = (st.clone(), ui.as_weak());
         g.on_feature_move(move |i, dir| {
             let ui = weak.unwrap();
+            let Some(feature) = theme::FEATURES.get(i as usize) else { return };
             {
                 let mut s = st.borrow_mut();
                 let mut slots = theme::normalize_slots(&s.cfg.wheel.slots);
-                let from = i as usize;
-                let to = from as i32 + dir;
-                if from < slots.len() && to >= 0 && (to as usize) < slots.len() {
-                    slots.swap(from, to as usize);
-                    s.cfg.wheel.slots = slots;
+                if let Some(from) = slots.iter().position(|o| o == feature.id) {
+                    let to = from as i32 + dir;
+                    if to >= 0 && (to as usize) < slots.len() {
+                        slots.swap(from, to as usize);
+                        s.cfg.wheel.slots = slots;
+                        persist(&s);
+                    }
+                }
+            }
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_add_create(move || {
+            let ui = weak.unwrap();
+            let g = ui.global::<Settings>();
+            let (name, file, template) = (g.get_create_name().trim().to_string(), g.get_create_file().trim().to_string(), g.get_create_template().trim().to_string());
+            let problem = if name.is_empty() {
+                Some("Give it a name for the list.")
+            } else if !nonet_core::paths::valid_file_name(&file) {
+                Some("The file name needs an extension, such as main.py, and no slashes.")
+            } else if !template.is_empty() && !std::path::Path::new(&template).is_file() {
+                Some("That template file does not exist.")
+            } else {
+                None
+            };
+            if let Some(p) = problem {
+                g.set_create_status(p.into());
+                return;
+            }
+            {
+                let mut s = st.borrow_mut();
+                s.cfg.create_items.push(nonet_core::CreateItem { name, file, template });
+                persist(&s);
+            }
+            g.set_create_name("".into());
+            g.set_create_file("".into());
+            g.set_create_template("".into());
+            g.set_create_status("Added. It shows up in the Create panel.".into());
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_remove_create(move |i| {
+            let ui = weak.unwrap();
+            {
+                let mut s = st.borrow_mut();
+                if (i as usize) < s.cfg.create_items.len() {
+                    s.cfg.create_items.remove(i as usize);
                     persist(&s);
                 }
             }
@@ -1071,6 +1179,8 @@ fn main() {
 
     if flag("--screenshot").is_none() {
         ui.window().set_maximized(true);
+        // The toolkit can leave the window half way, so finish the job with the system call.
+        slint::Timer::single_shot(std::time::Duration::from_millis(80), bring_forward);
     }
     ui.run().expect("run");
     drop(status_timer);

@@ -34,7 +34,7 @@ pub fn save(text: &str) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    let path = nonet_core::paths::notes_file();
+    let path = crate::app::with(|a| a.cfg.notes_path()).unwrap_or_else(nonet_core::paths::notes_file);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }

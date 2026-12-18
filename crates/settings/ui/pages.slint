@@ -55,6 +55,17 @@ export global Settings {
     in-out property <bool> search-slash;
     in property <[FeatureRow]> features;
     in property <string> features-status;
+    in property <string> notes-dir-view;
+    in property <string> memo-dir-view;
+    in property <bool> notes-custom;
+    in property <bool> memo-custom;
+    in property <[PinRow]> create-items;
+    in-out property <string> create-name;
+    in-out property <string> create-file;
+    in-out property <string> create-template;
+    in property <string> create-status;
+    callback add-create;
+    callback remove-create(int);
     in property <[PinRow]> folders;
     callback feature-toggle(int);
     callback feature-move(int, int);
@@ -410,14 +421,35 @@ export component FeaturesPage inherits VerticalLayout {
             for f[i] in Settings.features: SettingRow {
                 title: f.name;
                 help: f.hint;
+                opacity: f.on ? 1.0 : 0.6;
+                animate opacity { duration: 160ms; }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: 8px;
                     alignment: end;
-                    if f.on: IconButton { d: "M6 14l6-6 6 6"; clicked => { Settings.feature-move(i, -1); } }
-                    if f.on: IconButton { d: "M6 10l6 6 6-6"; clicked => { Settings.feature-move(i, 1); } }
                     VerticalLayout {
                         alignment: center;
-                        NSwitch { checked: f.on; toggled(v) => { Settings.feature-toggle(i); } }
+                        Rectangle {
+                            width: 62px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: f.on ? Theme.tint : Theme.hover;
+                            animate background { duration: 160ms; }
+                            Text {
+                                text: f.on ? "Slot " + (f.slot + 1) : "Off";
+                                font-family: Theme.font;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: f.on ? Theme.accent : Theme.secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    IconButton { visible: f.on; d: "M6 14l6-6 6 6"; clicked => { Settings.feature-move(i, -1); } }
+                    IconButton { visible: f.on; d: "M6 10l6 6 6-6"; clicked => { Settings.feature-move(i, 1); } }
+                    VerticalLayout {
+                        alignment: center;
+                        NSwitch { controlled: true; checked: f.on; toggled(v) => { Settings.feature-toggle(i); } }
                     }
                 }
             }
@@ -452,6 +484,73 @@ export component FeaturesPage inherits VerticalLayout {
             HorizontalLayout {
                 alignment: start;
                 QuietButton { width: 160px; text: "Pin a folder"; clicked => { Settings.act("add-folder"); } }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Create slice"; }
+            Text {
+                text: "Your own files, next to Folder and Text document. Pick a row in Create and it is made in the folder you came from.";
+                font-size: 13px;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+            for p[i] in Settings.create-items: SettingRow {
+                title: p.name;
+                help: p.target;
+                HorizontalLayout {
+                    alignment: end;
+                    IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-create(i); } }
+                }
+            }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: 150px;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field { text <=> Settings.create-name; placeholder: "Name in the list, for example Python script"; }
+                        Field { text <=> Settings.create-file; placeholder: "File name, for example main.py"; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field { text <=> Settings.create-template; placeholder: "Start from this file (optional)"; }
+                        QuietButton { width: 90px; text: "Browse"; clicked => { Settings.act("pick-create-template"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        PrimaryButton { width: 120px; text: "Add item"; clicked => { Settings.add-create(); } }
+                        Text { text: Settings.create-status; font-size: 13px; color: Theme.secondary; vertical-alignment: center; }
+                    }
+                }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Where things are saved"; }
+            SettingRow {
+                title: "Quick notes";
+                help: Settings.notes-dir-view;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if Settings.notes-custom: QuietButton { width: 80px; text: "Reset"; clicked => { Settings.act("reset-notes-dir"); } }
+                    QuietButton { width: 90px; text: "Change"; clicked => { Settings.act("pick-notes-dir"); } }
+                }
+            }
+            SettingRow {
+                title: "Voice memos";
+                help: Settings.memo-dir-view;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if Settings.memo-custom: QuietButton { width: 80px; text: "Reset"; clicked => { Settings.act("reset-memo-dir"); } }
+                    QuietButton { width: 90px; text: "Change"; clicked => { Settings.act("pick-memo-dir"); } }
+                }
             }
         }
     }

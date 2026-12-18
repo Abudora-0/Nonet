@@ -55,10 +55,10 @@ The wheel holds eight slices, clockwise from the top. Which features sit on it, 
 | Media | Play, pause, next, previous, volume and microphone mute. |
 | Shelf | A temporary holding spot for files. You can open the wheel in the middle of a drag and drop onto it. |
 | Quick note | Appends one line with a time stamp to a text file. |
-| Downloads | The 30 latest downloaded files. Click one to open it, or drag it out into a folder to move it. |
+| Downloads | The 30 latest files downloaded in the last 30 days, wherever they were saved. Nonet looks in your user folders and the top levels of your drives for files that carry Windows' downloaded-from-the-internet mark. Click one to open it, or drag it out into a folder to move it. |
 | Folders | Your pinned folders, one click away. |
-| Voice memo | Records the microphone to a WAV file in `%APPDATA%\Nonet\recordings`. Recording goes on after the wheel closes, and you stop it from the same panel. Past memos are listed there, one click plays them. |
-| Create | Makes a new folder, text file or Markdown file in the folder you came from (the Explorer window that had focus, or the Desktop). Type a name first, or leave it empty. The new item is selected so F2 renames it. |
+| Voice memo | Records the microphone to a WAV file in `%APPDATA%\Nonet\recordings`. While it records, a small card at the top of the screen shows the time and a Stop button, and the panel's first row also stops it. Past memos are listed there, one click plays them. |
+| Create | Makes a new folder, text file or Markdown file in the folder you came from (the Explorer window that had focus, or the Desktop). Type a name first, or leave it empty. The new item is selected so F2 renames it. Add your own files (a Python script, a template) on the Features page and they join the list. |
 
 Typing a numpad code while the wheel is open runs it when you release the button or press Enter, depending on a setting.
 
@@ -72,7 +72,7 @@ Press numpad / anywhere and a search box opens, separate from the wheel. It look
 
 ## Settings
 
-The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
+Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders under Where things are saved on the Features page. The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
 
 <p align="center">
   <img src="assets/screens/settings-numpad.png" alt="The Numpad page of the settings window" width="640">
@@ -81,7 +81,7 @@ The settings window follows Windows light and dark mode, or you can pick one of 
 
 ## Install
 
-Download `Nonet-0.1.2-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+Download `Nonet-0.1.3-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
@@ -113,6 +113,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 ## Privacy and limits
 
 - Nonet makes no network calls and needs no admin rights.
+- Recent downloads are found by scanning your user folders and the top levels of your drives for a few seconds in the background when the panel opens, and only while it is open.
 - A voice memo records only after you start it, and stops when you stop it, quit Nonet, or an hour passes. Windows shows its own microphone indicator while it records.
 - Clipboard history stays in memory and is lost when Nonet exits. Content that password managers mark as private is skipped.
 - The shelf stores references to files, never copies. Settings, notes and the shelf live in `%APPDATA%\Nonet`.

@@ -7,4 +7,4 @@ pub mod icon;
 pub mod paths;
 pub mod theme;
 
-pub use config::{Config, Kind, Pinned, Shortcut};
+pub use config::{Config, CreateItem, Kind, Pinned, Shortcut};

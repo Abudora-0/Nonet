@@ -34,7 +34,17 @@ struct Recording {
 }
 
 pub fn folder() -> PathBuf {
-    nonet_core::paths::data_dir().join("recordings")
+    crate::app::with(|a| a.cfg.memo_folder()).unwrap_or_else(|| nonet_core::paths::data_dir().join("recordings"))
+}
+
+/// Seconds since the memo started.
+pub fn elapsed() -> Option<u64> {
+    STATE.lock().ok()?.as_ref().map(|r| r.started.elapsed().as_secs())
+}
+
+/// True when the recorder stopped by itself, at the time limit or on a device error.
+pub fn finished() -> bool {
+    STATE.lock().ok().and_then(|s| s.as_ref().map(|r| r.worker.is_finished())).unwrap_or(false)
 }
 
 pub fn is_recording() -> bool {
@@ -91,7 +101,7 @@ fn record(path: &Path, opened: &std::sync::mpsc::Sender<Result<(), String>>) {
             let _ = opened.send(Err("No microphone found, or Windows blocks access to it.".into()));
             return;
         }
-        let file = std::fs::create_dir_all(folder()).and_then(|_| std::fs::File::create(path));
+        let file = std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).and_then(|_| std::fs::File::create(path));
         let Ok(mut file) = file else {
             let _ = waveInClose(dev);
             let _ = CloseHandle(event);

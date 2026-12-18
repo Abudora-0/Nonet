@@ -22,3 +22,22 @@ pub fn notes_file() -> PathBuf {
 pub fn shelf_file() -> PathBuf {
     data_dir().join("shelf.txt")
 }
+
+/// A plain file name: no folders, no characters Windows refuses, not empty.
+pub fn valid_file_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty() && !n.ends_with('.') && !n.chars().any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_file_name;
+
+    #[test]
+    fn file_names_are_checked() {
+        assert!(valid_file_name("script.py"));
+        assert!(!valid_file_name("a/b.txt"));
+        assert!(!valid_file_name("  "));
+        assert!(!valid_file_name("x?.txt"));
+    }
+}

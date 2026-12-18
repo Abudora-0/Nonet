@@ -112,6 +112,27 @@ pub struct Shelf {
     pub keep_between_runs: bool,
 }
 
+/// Where Nonet keeps what it saves. An empty value means the default under %APPDATA%\Nonet.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Storage {
+    /// Folder that holds notes.txt.
+    pub notes_dir: String,
+    /// Folder that holds voice memos.
+    pub memo_dir: String,
+}
+
+/// A file the Create feature can make, defined by the user.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CreateItem {
+    pub name: String,
+    /// The default file name with its extension, such as "script.py".
+    pub file: String,
+    /// A file whose contents are copied into every new one. Empty for a blank file.
+    pub template: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -130,6 +151,7 @@ pub struct Config {
     pub clipboard: Clipboard,
     pub search: Search,
     pub shelf: Shelf,
+    pub storage: Storage,
     pub appearance: Appearance,
     #[serde(rename = "pinned")]
     pub pinned: Vec<Pinned>,
@@ -137,6 +159,8 @@ pub struct Config {
     pub folders: Vec<Pinned>,
     #[serde(rename = "shortcut")]
     pub shortcuts: Vec<Shortcut>,
+    #[serde(rename = "create")]
+    pub create_items: Vec<CreateItem>,
 }
 
 impl Default for General {
@@ -214,7 +238,20 @@ impl Config {
         cfg.wheel.slots = crate::theme::normalize_slots(&cfg.wheel.slots);
         cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
         cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
+        cfg.create_items.retain(|i| !i.name.trim().is_empty() && crate::paths::valid_file_name(&i.file));
         cfg
+    }
+
+    /// The file quick notes are appended to.
+    pub fn notes_path(&self) -> std::path::PathBuf {
+        let dir = self.storage.notes_dir.trim();
+        if dir.is_empty() { crate::paths::notes_file() } else { Path::new(dir).join("notes.txt") }
+    }
+
+    /// The folder voice memos are written to.
+    pub fn memo_folder(&self) -> std::path::PathBuf {
+        let dir = self.storage.memo_dir.trim();
+        if dir.is_empty() { crate::paths::data_dir().join("recordings") } else { std::path::PathBuf::from(dir) }
     }
 
     pub fn to_toml(&self) -> String {
