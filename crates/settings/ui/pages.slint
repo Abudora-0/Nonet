@@ -43,6 +43,11 @@ export global Settings {
     in property <int> numpad-mode;
     in property <int> numpad-wait-ms;
     in-out property <bool> touchpad-tap;
+    in-out property <bool> search-index;
+    in-out property <bool> search-slash;
+    in property <[string]> search-roots;
+    in property <[string]> search-skip;
+    callback list-remove(string, int);
     in property <int> theme-choice;
     in property <[ThemeCard]> themes;
     in-out property <bool> glass;
@@ -397,7 +402,7 @@ export component ClipboardPage inherits VerticalLayout {
 }
 
 export component SearchPage inherits VerticalLayout {
-    PageTitle { title: "Search"; sub: "Find files from the wheel."; }
+    PageTitle { title: "Search"; sub: "Find files and folders anywhere on this PC."; }
     NScroll {
         vertical-stretch: 1;
         VerticalLayout {
@@ -405,21 +410,41 @@ export component SearchPage inherits VerticalLayout {
             padding-right: 4px;
             alignment: start;
             SettingRow {
-                title: "Everything";
-                help: "Nonet uses voidtools Everything for instant file search. It talks to Everything while it is running.";
-                Text {
-                    text: Settings.everything-status;
-                    font-size: 13px;
-                    color: Settings.everything-ok ? Theme.ok : Theme.secondary;
-                    vertical-alignment: center;
-                }
+                title: "Open with numpad /";
+                help: "Press the / key on the numpad to open Search on its own, without the wheel.";
+                NSwitch { checked <=> Settings.search-slash; toggled(v) => { Settings.set-bool("search_slash", v); } }
+            }
+            SettingRow {
+                title: "Search every file";
+                help: "Lists your files when Search opens and drops the list soon after. Skips system folders and caches, keeps AppData.";
+                NSwitch { checked <=> Settings.search-index; toggled(v) => { Settings.set-bool("search_index", v); } }
             }
             SettingRow {
                 title: "Recent files shown";
                 help: "Listed before you type anything.";
                 Stepper { value: Settings.recent-count; lo: 3; hi: 20; step: 1; changed(v) => { Settings.set-int("recent_count", v); } }
             }
-            Note { text: "Without Everything, Nonet still lists your recent files and filters them as you type."; }
+            Note { text: "If voidtools Everything is running, Nonet asks it instead and builds no list."; }
+            Section { text: "Folders to search"; }
+            Note { text: Settings.search-roots.length == 0 ? "Every local drive is searched. Add a folder to search only there." : "Only these folders are searched."; }
+            for r[i] in Settings.search-roots: SettingRow {
+                title: r;
+                IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.list-remove("search_roots", i); } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                QuietButton { width: 160px; text: "Add a folder"; clicked => { Settings.act("add-search-root"); } }
+            }
+            Section { text: "Folders to skip"; }
+            Note { text: "Beyond system folders, node_modules, .git and cache folders, which are always skipped."; }
+            for r[i] in Settings.search-skip: SettingRow {
+                title: r;
+                IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.list-remove("search_skip", i); } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                QuietButton { width: 160px; text: "Skip a folder"; clicked => { Settings.act("add-search-skip"); } }
+            }
         }
     }
 }

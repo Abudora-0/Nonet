@@ -98,7 +98,7 @@ pub struct Content {
     pub title: String,
     pub meta: String,
     /// Placeholder of the search box. None means a plain title header.
-    pub input: Option<&'static str>,
+    pub input: Option<String>,
     pub rows: Vec<Row>,
     pub empty: (String, String),
     pub footer: String,
@@ -118,6 +118,8 @@ struct Live {
     top: usize,
     /// Wheel center and radius in screen pixels.
     anchor: (i32, i32, i32),
+    /// Opened on its own (numpad /) and not beside the wheel.
+    standalone: bool,
     /// Card position and size in screen pixels.
     pos: (i32, i32),
     size: (i32, i32),
@@ -241,13 +243,27 @@ fn card_size(c: &Content) -> (f32, f32) {
 
 /// Opens the panel for a slice, or closes it when that slice is already showing.
 pub fn open(kind: Kind, cfg: &Config) {
+    open_at(kind, cfg, false);
+}
+
+/// Opens Search in the upper middle of the screen, without the wheel.
+pub fn open_standalone(cfg: &Config) {
+    open_at(Kind::Search, cfg, true);
+}
+
+fn open_at(kind: Kind, cfg: &Config, standalone: bool) {
     if PANEL.with(|p| p.borrow().as_ref().map(|l| l.kind == kind)).unwrap_or(false) {
         close();
         wheel::set_selected(None);
         return;
     }
     close();
-    let Some(anchor) = wheel::disc_rect() else { return };
+    let anchor = if standalone {
+        (0, 0, 0)
+    } else {
+        let Some(a) = wheel::disc_rect() else { return };
+        a
+    };
     ensure_class();
     let scale = wheel::scale();
     let Ok(gfx) = Gfx::for_config(cfg, scale) else {
@@ -289,6 +305,7 @@ pub fn open(kind: Kind, cfg: &Config) {
         sel: 0,
         top: 0,
         anchor,
+        standalone,
         pos: (0, 0),
         size: (1, 1),
         press: None,
@@ -311,6 +328,9 @@ pub fn close() {
     wheel::TEXT_FOCUS.store(false, Relaxed);
     PASS.store(false, Relaxed);
     if let Some(live) = PANEL.with(|p| p.borrow_mut().take()) {
+        if live.kind == Kind::Search {
+            crate::schedule_index_drop();
+        }
         if live.kind == Kind::Shelf {
             crate::shelf::revoke_target(live.hwnd);
         }
@@ -339,12 +359,16 @@ fn render(live: &mut Live) {
     let (work, _) = crate::popup::cursor_monitor();
     let (card_w, card_h) = ((cw * s) as i32, (ch * s) as i32);
     let gap = (GAP * s) as i32;
-    let mut x = cx + r + gap;
-    if x + card_w > work.right {
-        x = cx - r - gap - card_w;
-    }
-    x = x.max(work.left);
-    let y = (cy - r).min(work.bottom - card_h).max(work.top);
+    let (x, y) = if live.standalone {
+        let top = work.top + ((work.bottom - work.top) as f32 * 0.2) as i32;
+        ((work.left + work.right - card_w) / 2, top.min(work.bottom - card_h).max(work.top))
+    } else {
+        let mut x = cx + r + gap;
+        if x + card_w > work.right {
+            x = cx - r - gap - card_w;
+        }
+        (x.max(work.left), (cy - r).min(work.bottom - card_h).max(work.top))
+    };
     live.pos = (x, y);
     live.size = (card_w, card_h);
     let m = (MARGIN * s) as i32;
@@ -374,7 +398,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
     let clip = c.push_clip_rrect(rect, 8.0);
 
     // Header: a search box, or the panel title.
-    match ct.input {
+    match &ct.input {
         Some(placeholder) => {
             let bx = (x0 + 8.0, y0 + 8.0, w - 16.0, 36.0);
             c.fill_rrect(bx, 4.0, p.solid);
@@ -547,6 +571,15 @@ fn refresh(l: &mut Live) {
 }
 
 /// Rebuilds the open panel after its data changed, for example a file dropped on the Shelf.
+/// Redraws the open Search panel, for example when the file index has grown.
+pub fn refresh_search() {
+    with_live(|l| {
+        if l.kind == Kind::Search {
+            refresh(l);
+        }
+    });
+}
+
 pub fn refresh_open() {
     with_live(refresh);
 }
@@ -575,6 +608,7 @@ pub fn on_key(vk: u32, ctrl: bool) {
     const DOWN: u32 = 0x28;
     const V: u32 = 0x56;
     const DELETE: u32 = 0x2E;
+    crate::trace!("panel key {:#04x} ctrl={}", vk, ctrl);
     if vk == RETURN {
         if !ctrl && with_live(|l| l.kind == Kind::Note).unwrap_or(false) {
             with_live(|l| {
@@ -599,7 +633,11 @@ pub fn on_key(vk: u32, ctrl: bool) {
             HOME => l.sel = 0,
             END => l.sel = n.saturating_sub(1),
             BACK if l.kind.is_text() => {
-                l.query.pop();
+                if l.kind == Kind::Search && l.query.is_empty() {
+                    crate::search::leave();
+                } else {
+                    l.query.pop();
+                }
                 l.sel = 0;
                 l.top = 0;
                 refresh(l);
@@ -638,6 +676,15 @@ fn activate(idx: usize, ctrl: bool) {
     let Some((kind, query)) = with_live(|l| (l.kind, l.query.clone())) else { return };
     match kind {
         Kind::Search => {
+            if ctrl && crate::search::enter(idx) {
+                with_live(|l| {
+                    l.query.clear();
+                    l.sel = 0;
+                    l.top = 0;
+                    refresh(l);
+                });
+                return;
+            }
             crate::close_wheel();
             crate::search::activate(idx, ctrl);
         }
@@ -732,7 +779,7 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
         (
             Content {
                 title: "Search".into(),
-                input: Some("Search files and recents"),
+                input: Some("Search files and recents".into()),
                 rows: vec![
                     file("Invoice March.pdf", "D:\\Documents\\Finance", false),
                     file("invoices", "D:\\Documents", true),

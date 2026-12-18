@@ -26,6 +26,7 @@ pub struct Hit {
 }
 
 thread_local! {
+    static SCOPE: RefCell<Option<String>> = const { RefCell::new(None) };
     static HITS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::new()) };
     static RECENTS: RefCell<Option<Vec<Hit>>> = const { RefCell::new(None) };
     static REPLY: RefCell<Option<Vec<Hit>>> = const { RefCell::new(None) };
@@ -35,6 +36,26 @@ thread_local! {
 pub fn reset() {
     RECENTS.with(|r| *r.borrow_mut() = None);
     HITS.with(|h| h.borrow_mut().clear());
+    SCOPE.with(|s| *s.borrow_mut() = None);
+}
+
+/// Searches inside the folder of the chosen row from now on. False when the row is a file.
+pub fn enter(idx: usize) -> bool {
+    let Some(hit) = HITS.with(|h| h.borrow().get(idx).cloned()) else { return false };
+    if !hit.dir {
+        return false;
+    }
+    SCOPE.with(|s| *s.borrow_mut() = Some(hit.path));
+    true
+}
+
+/// Leaves the folder search. False when there was none.
+pub fn leave() -> bool {
+    SCOPE.with(|s| s.borrow_mut().take().is_some())
+}
+
+fn scope() -> Option<String> {
+    SCOPE.with(|s| s.borrow().clone())
 }
 
 fn name_of(path: &str) -> String {
@@ -57,42 +78,57 @@ fn row(h: &Hit) -> Row {
 
 pub fn content(query: &str, cfg: &Config) -> Content {
     let q = query.trim();
+    let scope = scope();
+    let placeholder = match &scope {
+        Some(p) => format!("Search in {}", name_of(p)),
+        None => "Search files and recents".to_string(),
+    };
     let mut ct = Content {
         title: "Search".into(),
-        input: Some("Search files and recents"),
+        input: Some(placeholder),
         empty: ("Nothing found".into(), "Try another word, or part of the file name.".into()),
         ..Default::default()
     };
     let recent_count = cfg.search.recent_count.clamp(1, 20);
 
-    let mut used_everything = false;
+    let mut source = "recents";
     let hits: Vec<Hit> = if q.is_empty() {
-        ct.footer = "Recent files. Start typing to search. Enter opens.".into();
-        recents(recent_count)
-    } else {
-        match everything(q) {
-            Some(found) => {
-                used_everything = true;
-                ct.footer = "Enter opens. Ctrl+Enter shows in folder.".into();
-                found
+        match &scope {
+            Some(p) => {
+                ct.footer = "Type to search in this folder. Backspace leaves it.".into();
+                ct.empty = (format!("Search in {}", name_of(p)), "Type part of a file name. Everything below this folder is searched.".into());
+                Vec::new()
             }
             None => {
-                let needle = q.to_lowercase();
-                let all = recents(40);
-                ct.footer = "Everything is not running, so only recent files are searched.".into();
-                ct.footer_error = true;
-                ct.empty = (
-                    "Everything is not running".into(),
-                    "Start voidtools Everything to search every file. Recent files are still shown.".into(),
-                );
-                all.into_iter().filter(|h| name_of(&h.path).to_lowercase().contains(&needle)).collect()
+                ct.footer = "Recent files. Start typing to search. Enter opens.".into();
+                recents(recent_count)
             }
         }
+    } else if let Some(found) = everything(q, scope.as_deref()) {
+        source = "everything";
+        ct.footer = "Enter opens. Ctrl+Enter goes inside a folder.".into();
+        found
+    } else if cfg.search.index {
+        source = "index";
+        let hwnd = crate::app::with(|a| a.hwnd.0 as isize).unwrap_or(0);
+        crate::index::ensure(&cfg.search.roots, &cfg.search.skip, hwnd);
+        let found = crate::index::search(q, scope.as_deref(), 40);
+        match crate::index::status() {
+            Some(st) if !st.done => {
+                ct.footer = format!("Still indexing, {} files so far.", st.files);
+            }
+            _ => ct.footer = "Enter opens. Ctrl+Enter goes inside a folder.".into(),
+        }
+        found.into_iter().map(|h| Hit { path: h.path, dir: h.dir }).collect()
+    } else {
+        let needle = q.to_lowercase();
+        ct.footer = "File index is off, so only recent files are searched.".into();
+        recents(40).into_iter().filter(|h| name_of(&h.path).to_lowercase().contains(&needle)).collect()
     };
-    if q.is_empty() && hits.is_empty() {
+    if q.is_empty() && hits.is_empty() && scope.is_none() {
         ct.empty = ("No recent files".into(), "Files you open in Windows will show up here.".into());
     }
-    crate::trace!("search q={:?} hits={} everything={}", q, hits.len(), used_everything);
+    crate::trace!("search q={:?} hits={} source={}", q, hits.len(), source);
     ct.rows = hits.iter().map(row).collect();
     HITS.with(|h| *h.borrow_mut() = hits);
     ct
@@ -102,6 +138,7 @@ pub fn activate(idx: usize, ctrl: bool) {
     let Some(hit) = HITS.with(|h| h.borrow().get(idx).cloned()) else { return };
     crate::trace!("search activate {} ctrl={}", hit.path, ctrl);
     if ctrl {
+        // Folders are searched inside (see `enter`), so this is only reached for files.
         crate::launch::show_in_folder(&hit.path);
     } else {
         crate::launch::open(&hit.path, "");
@@ -176,8 +213,16 @@ fn everything_window() -> Option<HWND> {
     None
 }
 
-fn everything(query: &str) -> Option<Vec<Hit>> {
+fn everything(query: &str, scope: Option<&str>) -> Option<Vec<Hit>> {
     let target = everything_window()?;
+    let scoped;
+    let query = match scope {
+        Some(p) => {
+            scoped = format!("\"{}\\\" {}", p.trim_end_matches('\\'), query);
+            scoped.as_str()
+        }
+        None => query,
+    };
     let me = crate::app::with(|a| a.hwnd)?;
     // EVERYTHING_IPC_QUERYW: five DWORDs followed by the search text.
     let mut buf: Vec<u8> = Vec::new();

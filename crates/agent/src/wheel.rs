@@ -254,6 +254,27 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
     }
 }
 
+/// Takes over the keyboard and mouse like an open wheel, but shows no wheel. Used by the
+/// stand-alone Search, which is a panel on its own.
+pub fn open_headless(cfg: &Config) {
+    if is_open() {
+        return;
+    }
+    let (work, scale) = popup::cursor_monitor();
+    PREV_FG.with(|p| *p.borrow_mut() = unsafe { GetForegroundWindow() }.0 as isize);
+    if cfg.appearance.glass {
+        glass::ensure(glass::around_popup(work, scale));
+    }
+    // Far away, so no slice or disc is ever under the cursor.
+    CENTER_X.store(-100_000, Relaxed);
+    CENTER_Y.store(-100_000, Relaxed);
+    SCALE_BITS.store(scale.to_bits(), Relaxed);
+    HOVER.store(-1, Relaxed);
+    HOLD_MODE.store(false, Relaxed);
+    TEXT_FOCUS.store(false, Relaxed);
+    ACTIVE.store(true, Relaxed);
+}
+
 pub fn close() {
     if ACTIVE.load(Relaxed) {
         crate::trace!("wheel close");

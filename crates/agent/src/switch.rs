@@ -80,7 +80,7 @@ pub fn content(query: &str) -> Content {
         .collect();
     Content {
         title: "Switch".into(),
-        input: Some("Switch to a window"),
+        input: Some("Switch to a window".into()),
         rows,
         empty: ("No matching windows".into(), "Open windows show up here. Type to filter them.".into()),
         footer: "Enter or click switches to the window.".into(),

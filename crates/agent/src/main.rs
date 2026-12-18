@@ -9,6 +9,7 @@ mod glass;
 mod hooks;
 mod hotkey;
 mod icons;
+mod index;
 mod launch;
 mod media;
 mod msg;
@@ -237,6 +238,33 @@ fn schedule_panel_refresh() {
     }
 }
 
+/// Numpad / : opens Search on its own, or closes it again.
+fn toggle_search() {
+    if wheel::is_open() {
+        close_wheel();
+        return;
+    }
+    let Some((cfg, blocked)) = app::with(|a| (a.cfg.clone(), a.paused || (a.cfg.general.disable_in_fullscreen && util::fullscreen_busy()))) else {
+        return;
+    };
+    if blocked {
+        return;
+    }
+    hooks::set_mouse_hook(true);
+    wheel::open_headless(&cfg);
+    panel::open_standalone(&cfg);
+    if !panel::is_open() {
+        close_wheel();
+    }
+}
+
+/// Drops the file index a few minutes after Search was last open.
+pub fn schedule_index_drop() {
+    if let Some(h) = app::with(|a| a.hwnd) {
+        unsafe { SetTimer(Some(h), TIMER_INDEX_DROP, 180_000, None) };
+    }
+}
+
 fn close_wheel() {
     wheel::close();
     // Trim a little later so the window teardown is done first.
@@ -287,6 +315,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     app::with(|a| a.numpad.reset());
                     crate::numpad::BUSY.store(false, Relaxed);
                     let _ = PostMessageW(Some(hwnd), WM_NUMPAD_POPUP, WPARAM(0), LPARAM(0));
+                }
+                TIMER_INDEX_DROP => {
+                    let _ = KillTimer(Some(hwnd), TIMER_INDEX_DROP);
+                    if panel::is_open() {
+                        schedule_index_drop();
+                    } else {
+                        index::drop_index();
+                        util::trim_memory();
+                    }
                 }
                 TIMER_PANEL_REFRESH => {
                     let _ = KillTimer(Some(hwnd), TIMER_PANEL_REFRESH);
@@ -380,6 +417,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_WHEEL_CLOSE => {
             close_wheel();
+            LRESULT(0)
+        }
+        WM_SEARCH_TOGGLE => {
+            toggle_search();
+            LRESULT(0)
+        }
+        WM_INDEX => {
+            panel::refresh_search();
             LRESULT(0)
         }
         WM_ICONS_READY => {

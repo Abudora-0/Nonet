@@ -17,6 +17,8 @@ pub const WM_PANEL_SCROLL: u32 = WM_APP + 15; // wparam: wheel delta as i16
 pub const WM_PANEL_CHAR: u32 = WM_APP + 16; // wparam: character
 pub const WM_PANEL_KEY: u32 = WM_APP + 17; // wparam: vk, lparam: 1 when Ctrl is held
 pub const WM_ICONS_READY: u32 = WM_APP + 18;
+pub const WM_INDEX: u32 = WM_APP + 19; // wparam: 1 when the scan has finished
+pub const WM_SEARCH_TOGGLE: u32 = WM_APP + 20;
 
 pub const TIMER_NUMPAD_HOLD: usize = 1;
 pub const TIMER_MIDDLE_HOLD: usize = 2;
@@ -27,3 +29,4 @@ pub const HOTKEY_WHEEL: i32 = 1;
 pub const TRAY_UID: u32 = 1;
 pub const TIMER_TRIM: usize = 5;
 pub const TIMER_PANEL_REFRESH: usize = 6;
+pub const TIMER_INDEX_DROP: usize = 7;

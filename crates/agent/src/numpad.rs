@@ -150,6 +150,11 @@ impl Numpad {
         Out::eat_with(acts)
     }
 
+    /// True when a numpad key was typed a moment ago, so the next key belongs to a number.
+    pub fn typing_recent(&self, time: u32) -> bool {
+        self.typing_number(time)
+    }
+
     fn is_code(&self, c: &str) -> bool {
         self.codes.iter().any(|x| x == c)
     }

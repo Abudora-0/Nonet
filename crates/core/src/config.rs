@@ -94,6 +94,14 @@ pub struct Clipboard {
 pub struct Search {
     pub everything_path: String,
     pub recent_count: usize,
+    /// Build a file index in the background when Search opens (used when Everything is not running).
+    pub index: bool,
+    /// Folders to search. Empty means every fixed drive.
+    pub roots: Vec<String>,
+    /// Extra folder names or paths to leave out of the index.
+    pub skip: Vec<String>,
+    /// Numpad / opens Search straight away.
+    pub numpad_slash: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -160,7 +168,7 @@ impl Default for Clipboard {
 }
 impl Default for Search {
     fn default() -> Self {
-        Self { everything_path: String::new(), recent_count: 8 }
+        Self { everything_path: String::new(), recent_count: 8, index: true, roots: Vec::new(), skip: Vec::new(), numpad_slash: true }
     }
 }
 impl Default for Shelf {

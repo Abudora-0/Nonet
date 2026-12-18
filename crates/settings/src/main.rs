@@ -396,6 +396,12 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
     });
     g.set_numpad_wait_ms(cfg.numpad.wait_ms as i32);
     g.set_touchpad_tap(cfg.wheel.touchpad_tap);
+    g.set_search_index(cfg.search.index);
+    g.set_search_slash(cfg.search.numpad_slash);
+    let roots: Vec<SharedString> = cfg.search.roots.iter().map(|e| e.as_str().into()).collect();
+    g.set_search_roots(ModelRc::new(VecModel::from(roots)));
+    let skip: Vec<SharedString> = cfg.search.skip.iter().map(|e| e.as_str().into()).collect();
+    g.set_search_skip(ModelRc::new(VecModel::from(skip)));
     g.set_codes_run_on(if cfg.wheel.codes_run_on == "enter" { 1 } else { 0 });
     g.set_theme_choice(theme_index(&cfg.appearance.theme));
     g.set_glass(cfg.appearance.glass);
@@ -691,6 +697,8 @@ fn main() {
                     "clipboard_enabled" => s.cfg.clipboard.enabled = v,
                     "shelf_keep" => s.cfg.shelf.keep_between_runs = v,
                     "touchpad_tap" => s.cfg.wheel.touchpad_tap = v,
+                    "search_index" => s.cfg.search.index = v,
+                    "search_slash" => s.cfg.search.numpad_slash = v,
                     "glass" => s.cfg.appearance.glass = v,
                     _ => {}
                 }
@@ -758,6 +766,19 @@ fn main() {
     }
     {
         let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_list_remove(move |which, i| {
+            let ui = weak.unwrap();
+            let mut s = st.borrow_mut();
+            let list = if which.as_str() == "search_roots" { &mut s.cfg.search.roots } else { &mut s.cfg.search.skip };
+            if (i as usize) < list.len() {
+                list.remove(i as usize);
+                persist(&s);
+            }
+            rebuild(&ui, &s);
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
         g.on_act(move |what| {
             let ui = weak.unwrap();
             match what.as_str() {
@@ -788,6 +809,17 @@ fn main() {
                         });
                     }
                     refresh_apps(&ui);
+                }
+                "add-search-root" | "add-search-skip" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Choose a folder").pick_folder() {
+                        let p = p.to_string_lossy().to_string();
+                        let mut s = st.borrow_mut();
+                        let list = if what.as_str() == "add-search-root" { &mut s.cfg.search.roots } else { &mut s.cfg.search.skip };
+                        if !list.iter().any(|e| e.eq_ignore_ascii_case(&p)) {
+                            list.push(p);
+                            persist(&s);
+                        }
+                    }
                 }
                 "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {

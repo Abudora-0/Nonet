@@ -115,6 +115,9 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
 
     // Keys with the wheel open: Esc closes, numpad digits type a code, Enter runs it.
     if wheel::ACTIVE.load(Relaxed) {
+        if down {
+            crate::trace!("hook key {:#04x} panel_open={} text={}", vk, panel::OPEN.load(Relaxed), panel::TEXT.load(Relaxed));
+        }
         if panel::OPEN.load(Relaxed) && app::with(|a| !injected || a.accept_injected).unwrap_or(false) {
             if let Some(swallow) = panel_key(vk, down, k) {
                 return swallow;
@@ -135,7 +138,7 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     }
 
     // Fast path: almost every key on the keyboard is not ours.
-    let ours = (VK_NUMPAD0..=0x69).contains(&vk)
+    let ours = (VK_NUMPAD0..=0x6F).contains(&vk)
         || vk == VK_BACK
         || vk == VK_ESCAPE
         || crate::numpad::BUSY.load(Relaxed);
@@ -146,6 +149,9 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
     let result = app::with(|a| {
         if injected && !a.accept_injected {
             return None;
+        }
+        if vk == VK_DIVIDE {
+            return Some(slash(a, down, k.time));
         }
         let key = Key { vk, down, time: k.time };
         // Only look at the expensive conditions when 0 is about to start a command.
@@ -371,6 +377,33 @@ fn send_middle_click() {
     unsafe {
         SendInput(&[mk(MOUSEEVENTF_MIDDLEDOWN), mk(MOUSEEVENTF_MIDDLEUP)], std::mem::size_of::<INPUT>() as i32);
     }
+}
+
+const VK_DIVIDE: u32 = 0x6F;
+/// A numpad / key-down was taken, so its release is taken too.
+static SLASH_EATEN: AtomicBool = AtomicBool::new(false);
+
+/// Numpad / opens Search. Left alone when it is part of a calculation being typed.
+fn slash(a: &mut app::App, down: bool, time: u32) -> (crate::numpad::Out, HWND) {
+    let mut out = crate::numpad::Out::default();
+    if !down {
+        out.swallow = SLASH_EATEN.swap(false, Relaxed);
+        return (out, a.hwnd);
+    }
+    let free = a.cfg.search.numpad_slash
+        && !a.paused
+        && a.numpad.is_idle()
+        && !a.numpad.typing_recent(time)
+        && !modifiers_held()
+        && !(a.cfg.general.disable_in_fullscreen && util::fullscreen_busy());
+    if free {
+        SLASH_EATEN.store(true, Relaxed);
+        out.swallow = true;
+        unsafe {
+            let _ = PostMessageW(Some(a.hwnd), WM_SEARCH_TOGGLE, WPARAM(0), LPARAM(0));
+        }
+    }
+    (out, a.hwnd)
 }
 
 /// Carries out the side effects of the numpad state machine. Only posts, never sends.
