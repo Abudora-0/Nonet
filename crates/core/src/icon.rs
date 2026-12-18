@@ -143,6 +143,34 @@ pub fn load_path(path: &str, size: u32) -> Option<Icon> {
     }
 }
 
+/// Store apps come with a square colored plate behind the glyph. When all four corners are
+/// opaque, round them so the plate reads as a tile and not as a stray box.
+fn round_plate(icon: &mut Icon) {
+    let (w, h) = (icon.w as usize, icon.h as usize);
+    if w < 16 || h < 16 {
+        return;
+    }
+    let alpha = |x: usize, y: usize| icon.bgra[(y * w + x) * 4 + 3];
+    if [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().any(|&(x, y)| alpha(x, y) < 250) {
+        return;
+    }
+    let r = (w.min(h) as f32 * 0.2).max(3.0);
+    for y in 0..h {
+        for x in 0..w {
+            // Distance to the rectangle shrunk by the radius: zero away from the corners.
+            let dx = x as f32 + 0.5 - (x as f32 + 0.5).clamp(r, w as f32 - r);
+            let dy = y as f32 + 0.5 - (y as f32 + 0.5).clamp(r, h as f32 - r);
+            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            if cover < 1.0 {
+                for c in 0..4 {
+                    let i = (y * w + x) * 4 + c;
+                    icon.bgra[i] = (icon.bgra[i] as f32 * cover) as u8;
+                }
+            }
+        }
+    }
+}
+
 unsafe fn bitmap_to_bgra(hbm: HBITMAP) -> Option<Icon> {
     let mut bm = BITMAP::default();
     if GetObjectW(HGDIOBJ(hbm.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 {
@@ -177,7 +205,9 @@ unsafe fn bitmap_to_bgra(hbm: HBITMAP) -> Option<Icon> {
             p[3] = 255;
         }
     }
-    Some(Icon { w: w as u32, h: h as u32, bgra: buf })
+    let mut icon = Icon { w: w as u32, h: h as u32, bgra: buf };
+    round_plate(&mut icon);
+    Some(icon)
 }
 
 #[cfg(test)]

@@ -198,6 +198,9 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <string> icon-d;
     in property <bool> read-only: false;
+    // Shown instead of the text when the field is read-only, for example a shortened path.
+    in property <string> display;
+    in property <bool> underline: true;
     callback edited(string);
     callback accepted;
     height: 34px;
@@ -210,6 +213,7 @@ export component Field inherits Rectangle {
         y: parent.height - 2px;
         width: parent.width - 4px;
         height: input.has-focus ? 2px : 1px;
+        visible: root.underline;
         background: input.has-focus ? Theme.accent : Theme.edge;
     }
     HorizontalLayout {
@@ -224,6 +228,10 @@ export component Field inherits Rectangle {
         }
         Rectangle {
             clip: true;
+            // The text decides nothing about the width, so a long path cannot widen the field.
+            horizontal-stretch: 1;
+            preferred-width: 10px;
+            min-width: 0px;
             input := TextInput {
                 text <=> root.text;
                 read-only: root.read-only;
@@ -240,7 +248,7 @@ export component Field inherits Rectangle {
                 accepted => { root.accepted(); }
             }
             if root.read-only && root.text != "": Text {
-                text: root.text;
+                text: root.display != "" ? root.display : root.text;
                 font-family: Theme.font;
                 font-size: 14px;
                 color: Theme.text;

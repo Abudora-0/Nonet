@@ -8,6 +8,14 @@ export struct ThemeCard {
     line: color,
 }
 
+export struct AppRow {
+    name: string,
+    letter: string,
+    tint: color,
+    icon: image,
+    has-icon: bool,
+}
+
 export struct PinRow {
     name: string,
     target: string,
@@ -44,12 +52,18 @@ export global Settings {
     in property <string> version;
     in property <[string]> excluded;
     in property <[PinRow]> pinned;
+    in property <[AppRow]> apps;
+    in property <string> apps-status;
+    in-out property <string> apps-query;
+    in-out property <bool> apps-open;
     in-out property <bool> recording;
     in-out property <string> new-excluded;
 
     callback set-bool(string, bool);
     callback set-int(string, int);
     callback act(string);
+    callback apps-query-changed(string);
+    callback pick-app(int);
     callback add-excluded(string);
     callback remove-excluded(int);
     callback remove-pinned(int);
@@ -330,6 +344,8 @@ export component WheelPage inherits VerticalLayout {
                     HorizontalLayout {
                         alignment: start;
                         QuietButton { width: 160px; text: "Pin an app"; clicked => { Settings.act("add-pinned"); } }
+                        Rectangle { width: 8px; }
+                        QuietButton { width: 200px; text: "Pick from installed apps"; clicked => { Settings.act("open-apps-pin"); } }
                     }
                     Rectangle { height: 8px; }
                     Section { text: "Do not open in these apps"; }

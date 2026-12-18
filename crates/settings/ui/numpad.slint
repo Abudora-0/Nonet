@@ -162,6 +162,7 @@ export component NumpadPage inherits Rectangle {
     in property <int> editing: -1;
     in property <int> kind;
     in-out property <string> target;
+    in property <string> target-view;
     in-out property <string> shortcut-name;
     in property <string> code1;
     in property <string> code2;
@@ -221,7 +222,7 @@ export component NumpadPage inherits Rectangle {
                 Text { text: "Start a code by"; font-size: 14px; color: Theme.text; }
             }
             Segmented {
-                options: ["Tap or hold 0", "Hold 0", "Tap 0"];
+                options: ["Tap or hold 0", "Hold 0", "Tap 0", "No 0"];
                 current: Settings.numpad-mode;
                 picked(i) => { Settings.set-int("numpad_mode", i); }
             }
@@ -318,6 +319,8 @@ export component NumpadPage inherits Rectangle {
                             height: 34px;
                             background: transparent;
                             border-width: 0px;
+                            underline: false;
+                            display: root.target-view;
                             text <=> root.target;
                             read-only: root.kind != 3;
                             placeholder: root.kind == 3 ? "https://example.com" : "Choose what to open";
@@ -329,6 +332,11 @@ export component NumpadPage inherits Rectangle {
                             text: "Browse";
                             clicked => { root.browse(); }
                         }
+                    }
+                    if root.kind == 0: Rectangle { height: 6px; }
+                    if root.kind == 0: HorizontalLayout {
+                        alignment: start;
+                        LinkButton { text: "Pick from installed apps"; clicked => { Settings.act("open-apps"); } }
                     }
                     Rectangle { height: 8px; }
                     Field {

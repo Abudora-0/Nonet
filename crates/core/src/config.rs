@@ -55,7 +55,7 @@ pub struct Numpad {
     pub enabled: bool,
     /// 0 released before this many ms counts as a tap.
     pub hold_ms: u32,
-    /// "hold" (hold 0, type, release), "tap" (tap 0, then type) or "either".
+    /// "hold" (hold 0, type, release), "tap" (tap 0, then type), "direct" (no 0) or "either".
     pub mode: String,
     /// Pause after a tap or a digit before the code runs, in tap mode.
     pub wait_ms: u32,

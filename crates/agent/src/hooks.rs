@@ -149,7 +149,8 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         }
         let key = Key { vk, down, time: k.time };
         // Only look at the expensive conditions when 0 is about to start a command.
-        let allowed = if vk == VK_NUMPAD0 && down && a.numpad.is_idle() {
+        let starts = vk == VK_NUMPAD0 || (a.numpad.mode == crate::numpad::Mode::Direct && crate::numpad::digit_of(vk).is_some());
+        let allowed = if starts && down && a.numpad.is_idle() {
             a.cfg.numpad.enabled
                 && !a.paused
                 && !wheel::ACTIVE.load(Relaxed)

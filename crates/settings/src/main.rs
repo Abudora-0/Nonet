@@ -34,8 +34,13 @@ thread_local! {
     static REFRESH_TIMER: slint::Timer = slint::Timer::default();
 }
 
-/// The shell icon of a shortcut target. Icons load on a worker thread, so this returns None
-/// until one is ready, and the lists are rebuilt when it arrives.
+static ICON_QUEUE: std::sync::Mutex<std::collections::VecDeque<(String, Kind, String)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+static ICON_WORKERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const MAX_ICON_WORKERS: usize = 3;
+
+/// The shell icon of a shortcut target. Icons load on a few worker threads, so this returns
+/// None until one is ready, and the lists are rebuilt when it arrives.
 fn icon_of(kind: Kind, target: &str) -> Option<slint::Image> {
     if target.trim().is_empty() {
         return None;
@@ -47,34 +52,105 @@ fn icon_of(kind: Kind, target: &str) -> Option<slint::Image> {
     if LOADING.with(|l| !l.borrow_mut().insert(key.clone())) {
         return None;
     }
-    let target = target.to_string();
-    std::thread::spawn(move || {
-        let loaded = nonet_core::icon::load(kind, &target, 64).map(|i| (i.to_rgba(), i.w, i.h));
-        let _ = slint::invoke_from_event_loop(move || {
-            let img = loaded.map(|(rgba, w, h)| {
-                slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h))
-            });
-            ICONS.with(|c| c.borrow_mut().insert(key.clone(), img));
-            LOADING.with(|l| l.borrow_mut().remove(&key));
-            // Several icons usually arrive together, so rebuild once for the batch.
-            REFRESH_TIMER.with(|t| {
-                if !t.running() {
-                    t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(60), || {
-                        if let Some(f) = REFRESH.with(|r| r.borrow().clone()) {
-                            f();
+    ICON_QUEUE.lock().unwrap().push_back((key, kind, target.to_string()));
+    use std::sync::atomic::Ordering::SeqCst;
+    if ICON_WORKERS.load(SeqCst) < MAX_ICON_WORKERS {
+        ICON_WORKERS.fetch_add(1, SeqCst);
+        std::thread::spawn(|| {
+            loop {
+                let job = ICON_QUEUE.lock().unwrap().pop_front();
+                let Some((key, kind, target)) = job else { break };
+                let loaded = nonet_core::icon::load(kind, &target, 64).map(|i| (i.to_rgba(), i.w, i.h));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let img = loaded.map(|(rgba, w, h)| {
+                        slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h))
+                    });
+                    ICONS.with(|c| c.borrow_mut().insert(key.clone(), img));
+                    LOADING.with(|l| l.borrow_mut().remove(&key));
+                    // Several icons usually arrive together, so rebuild once for the batch.
+                    REFRESH_TIMER.with(|t| {
+                        if !t.running() {
+                            t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(120), || {
+                                if let Some(f) = REFRESH.with(|r| r.borrow().clone()) {
+                                    f();
+                                }
+                            });
                         }
                     });
-                }
-            });
+                });
+            }
+            ICON_WORKERS.fetch_sub(1, SeqCst);
         });
-    });
+    }
     None
+}
+
+/// Keeps the start and the end of a long path and drops the middle.
+fn shorten_middle(s: &str, max: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max {
+        return s.to_string();
+    }
+    let tail = (max * 2 / 3).max(8);
+    let head = max.saturating_sub(tail + 1);
+    format!("{}…{}", chars[..head].iter().collect::<String>(), chars[chars.len() - tail..].iter().collect::<String>())
+}
+
+thread_local! {
+    static APPS: RefCell<Vec<nonet_core::apps::InstalledApp>> = const { RefCell::new(Vec::new()) };
+    static APPS_VIEW: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static APPS_PIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static APPS_LOADING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn target_view(st: &St) -> String {
+    let t = st.target.as_str();
+    if t.to_ascii_lowercase().starts_with("shell:appsfolder") {
+        let found = APPS.with(|a| a.borrow().iter().find(|x| x.target.eq_ignore_ascii_case(t)).map(|x| x.name.clone()));
+        return found.or_else(|| (!st.name.is_empty()).then(|| st.name.clone())).unwrap_or_else(|| "Installed app".into());
+    }
+    shorten_middle(t, 34)
+}
+
+/// Fills the picker list from the cached apps and the search text.
+fn refresh_apps(ui: &AppWindow) {
+    let g = ui.global::<Settings>();
+    let q = g.get_apps_query().to_string().to_lowercase();
+    let mut view: Vec<usize> = Vec::new();
+    let rows: Vec<AppRow> = APPS.with(|a| {
+        let a = a.borrow();
+        let mut rows = Vec::new();
+        for (i, app) in a.iter().enumerate() {
+            if !q.is_empty() && !app.name.to_lowercase().contains(&q) {
+                continue;
+            }
+            view.push(i);
+            let icon = icon_of(Kind::App, &app.target);
+            rows.push(AppRow {
+                name: app.name.clone().into(),
+                letter: theme::tile_letter(&app.name).into(),
+                tint: color_of(theme::tile_color(&app.name)),
+                has_icon: icon.is_some(),
+                icon: icon.unwrap_or_default(),
+            });
+        }
+        rows
+    });
+    let status = if APPS_LOADING.with(|l| l.get()) {
+        "Looking for apps...".to_string()
+    } else {
+        format!("{} apps. Pick one to use it.", rows.len())
+    };
+    g.set_apps_status(status.into());
+    APPS_VIEW.with(|v| *v.borrow_mut() = view);
+    g.set_apps(ModelRc::new(VecModel::from(rows)));
 }
 
 fn numpad_hint(mode: &str) -> &'static str {
     match mode {
         "hold" => "Hold 0, type a code, release.",
         "tap" => "Tap 0, then type a code. Pause or press Enter.",
+        "direct" => "Type a code on the numpad, no 0 needed. Pause or press Enter.",
         _ => "Tap or hold 0, then type a code. Pause, Enter or release opens it.",
     }
 }
@@ -206,6 +282,7 @@ fn rebuild(ui: &AppWindow, st: &St) {
     ui.set_editing(st.editing.map(|i| i as i32).unwrap_or(-1));
     ui.set_kind(kind_index(st.kind));
     ui.set_target(st.target.clone().into());
+    ui.set_target_view(target_view(st).into());
     ui.set_shortcut_name(st.name.clone().into());
     let digit = |i: usize| st.code.chars().nth(i).map(|c| c.to_string()).unwrap_or_default();
     ui.set_code1(digit(0).into());
@@ -314,6 +391,7 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
     g.set_numpad_mode(match cfg.numpad.mode.as_str() {
         "hold" => 1,
         "tap" => 2,
+        "direct" => 3,
         _ => 0,
     });
     g.set_numpad_wait_ms(cfg.numpad.wait_ms as i32);
@@ -452,8 +530,8 @@ fn main() {
         cfg,
         editing: None,
         kind: Kind::App,
-        target: String::new(),
-        name: String::new(),
+        target: flag("--target").unwrap_or_default(),
+        name: flag("--target").map(|t| default_name(Kind::App, &t)).unwrap_or_default(),
         code: String::new(),
         filter: String::new(),
         saved: None,
@@ -632,7 +710,7 @@ fn main() {
                     "max_items" => s.cfg.clipboard.max_items = v.clamp(1, 100) as usize,
                     "max_image_mb" => s.cfg.clipboard.max_image_mb = v.clamp(1, 64) as usize,
                     "recent_count" => s.cfg.search.recent_count = v.clamp(1, 20) as usize,
-                    "numpad_mode" => s.cfg.numpad.mode = ["either", "hold", "tap"][v.clamp(0, 2) as usize].into(),
+                    "numpad_mode" => s.cfg.numpad.mode = ["either", "hold", "tap", "direct"][v.clamp(0, 3) as usize].into(),
                     "numpad_wait_ms" => s.cfg.numpad.wait_ms = v.clamp(300, 2000) as u32,
                     "codes_run_on" => s.cfg.wheel.codes_run_on = if v == 1 { "enter" } else { "release" }.into(),
                     "theme" => {
@@ -648,6 +726,37 @@ fn main() {
         });
     }
     {
+        let weak = ui.as_weak();
+        g.on_apps_query_changed(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                refresh_apps(&ui);
+            }
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_pick_app(move |i| {
+            let ui = weak.unwrap();
+            let Some(app) = APPS_VIEW
+                .with(|v| v.borrow().get(i as usize).copied())
+                .and_then(|n| APPS.with(|a| a.borrow().get(n).cloned()))
+            else {
+                return;
+            };
+            ui.global::<Settings>().set_apps_open(false);
+            let mut s = st.borrow_mut();
+            if APPS_PIN.with(|p| p.get()) {
+                s.cfg.pinned.push(nonet_core::Pinned { name: app.name, target: app.target });
+                persist(&s);
+            } else {
+                s.kind = Kind::App;
+                s.target = app.target;
+                s.name = app.name;
+            }
+            rebuild(&ui, &s);
+        });
+    }
+    {
         let (st, weak) = (st.clone(), ui.as_weak());
         g.on_act(move |what| {
             let ui = weak.unwrap();
@@ -659,6 +768,28 @@ fn main() {
                         shell_open(&dir.to_string_lossy());
                     }
                 }
+                "open-apps" | "open-apps-pin" => {
+                    APPS_PIN.with(|p| p.set(what.as_str() == "open-apps-pin"));
+                    let g = ui.global::<Settings>();
+                    g.set_apps_query(SharedString::new());
+                    g.set_apps_open(true);
+                    if APPS.with(|a| a.borrow().is_empty()) {
+                        APPS_LOADING.with(|l| l.set(true));
+                        let weak = ui.as_weak();
+                        std::thread::spawn(move || {
+                            let list = nonet_core::apps::installed();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                APPS.with(|a| *a.borrow_mut() = list);
+                                APPS_LOADING.with(|l| l.set(false));
+                                if let Some(ui) = weak.upgrade() {
+                                    refresh_apps(&ui);
+                                }
+                            });
+                        });
+                    }
+                    refresh_apps(&ui);
+                }
+                "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {
                     if let Some(p) = pick_program("Pin an app") {
                         let name = default_name(Kind::App, &p.to_string_lossy());
@@ -750,8 +881,12 @@ fn main() {
     }
 
     if let Some(path) = screenshot {
+        if flag("--apps").is_some() {
+            ui.global::<Settings>().invoke_act("open-apps".into());
+        }
         let weak = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
+        let wait = flag("--wait").and_then(|w| w.parse().ok()).unwrap_or(900);
+        slint::Timer::single_shot(std::time::Duration::from_millis(wait), move || {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(buf) = ui.window().take_snapshot() {
                     if let Ok(f) = std::fs::File::create(&path) {

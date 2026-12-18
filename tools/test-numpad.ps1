@@ -99,16 +99,16 @@ try {
     Check "0300 typed normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0300')
 
     # 3. hold 0, type 1 2, release -> runs code 12, nothing typed
-    Pump 1000; [Kb]::Take() | Out-Null; Hold0 @(1,2); Pump 1200
+    Pump 1000; [Kb]::Take() | Out-Null; Hold0 @(1,2); WaitHits 4000
     Check "code 12 runs (hits '$(Hits)')" ((Hits) -eq 'hit-12')
     Check "command keys not typed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '')
 
     # 4. prefix codes coexist: 1 runs on its own
-    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1); Pump 1200
+    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1); WaitHits 4000
     Check "code 1 runs alone (hits '$(Hits)')" ((Hits) -eq 'hit-1')
 
     # 5. three digits
-    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1,2,3); Pump 1200
+    Remove-Item $hits -ErrorAction SilentlyContinue; Hold0 @(1,2,3); WaitHits 4000
     Check "code 123 runs (hits '$(Hits)')" ((Hits) -eq 'hit-123')
 
     # 6. unknown code runs nothing
@@ -126,12 +126,40 @@ try {
 
     # 9. Backspace removes a digit: 1, Backspace, 2 -> code 2
     Remove-Item $hits -ErrorAction SilentlyContinue
-    [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x08; Press 0x62; Pump 100; [Kb]::Key($N0,$false); Pump 1200
+    [Kb]::Key($N0,$true); Pump 350; Press 0x61; Press 0x08; Press 0x62; Pump 100; [Kb]::Key($N0,$false); WaitHits 4000
     Check "Backspace edits the code (hits '$(Hits)')" ((Hits) -eq 'hit-2')
 
     # 10. top row digits are ignored by the launcher
     [Kb]::Take() | Out-Null; [Kb]::Key($N0,$true); Pump 350; Press 0x31; Pump 100; [Kb]::Key($N0,$false); Pump 600
     Check "top row 1 not swallowed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq 'top1')
+  } elseif ($Mode -eq 'direct') {
+    # direct mode: no 0, the digits of a code run it
+    Fresh; Press 0x67 40; Press 0x68 40; WaitHits 3000
+    Check "78 runs without 0 (hits '$(Hits)')" ((Hits) -eq 'hit-78')
+    Check "digits not typed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '')
+
+    Fresh; Press 0x62; WaitHits 3000
+    Check "code 2 runs alone (hits '$(Hits)')" ((Hits) -eq 'hit-2')
+
+    Fresh; Press 0x61; Press 0x62; WaitHits 3000
+    Check "12 runs (hits '$(Hits)')" ((Hits) -eq 'hit-12')
+
+    Fresh; Press 0x61; Press 0x62; Press 0x63; WaitHits 3000
+    Check "123 runs at once (hits '$(Hits)')" ((Hits) -eq 'hit-123')
+
+    Fresh; Press 0x61; WaitHits 3000
+    Check "1 runs after the pause (hits '$(Hits)')" ((Hits) -eq 'hit-1')
+
+    Fresh; [Kb]::Take() | Out-Null; Press 0x65; Press 0x66; Pump 1200
+    Check "unknown digits type normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '56')
+    Check "unknown digits run nothing" ((Hits) -eq '')
+
+    Fresh; [Kb]::Take() | Out-Null; Pump 1000; Press 0x61; Press 0x65; Pump 1200
+    Check "1 then 5 types 15 (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '15')
+
+    [Kb]::Take() | Out-Null; Pump 1000
+    Press 0x61 40; Press $N0 40; Press $N0 40; Press 0x65 40; Pump 1200
+    Check "1005 types normally (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '1005')
   } else {
     # tap mode: tap 0, then type the code
     [Kb]::Take() | Out-Null; Press $N0 60; Pump 2300

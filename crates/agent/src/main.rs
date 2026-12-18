@@ -170,7 +170,8 @@ fn apply_config(hwnd: HWND) {
     app::with(|a| {
         a.numpad.hold_ms = cfg.numpad.hold_ms;
         a.numpad.mode = numpad::Mode::parse(&cfg.numpad.mode);
-        popup::TAP.store(a.numpad.mode.tap(), std::sync::atomic::Ordering::Relaxed);
+        popup::TAP.store(a.numpad.mode.typed(), std::sync::atomic::Ordering::Relaxed);
+        a.numpad.codes = cfg.shortcuts.iter().map(|s| s.code.clone()).collect();
         a.numpad.wait_ms = cfg.numpad.wait_ms;
         a.middle.instant = cfg.wheel.middle_instant;
     });

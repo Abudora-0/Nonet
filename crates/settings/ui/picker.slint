@@ -1,0 +1,66 @@
+import { Theme } from "theme.slint";
+import { Tile, Field, QuietButton, IconButton } from "widgets.slint";
+import { Settings } from "pages.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// Installed apps, as a sheet over the window. Picking one fills the shortcut or pins it.
+export component AppPicker inherits Rectangle {
+    background: #00000099;
+    TouchArea { clicked => { Settings.act("close-apps"); } }
+    Rectangle {
+        width: min(560px, parent.width - 80px);
+        height: min(620px, parent.height - 80px);
+        border-radius: 10px;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000066;
+        drop-shadow-offset-y: 10px;
+        TouchArea { }
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: "Installed apps"; font-size: 18px; font-weight: 600; color: Theme.text; }
+                    Text { text: Settings.apps-status; font-size: 13px; color: Theme.secondary; }
+                }
+                IconButton { d: "M6 6l12 12M18 6L6 18"; clicked => { Settings.act("close-apps"); } }
+            }
+            Field {
+                icon-d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4";
+                placeholder: "Find an app";
+                text <=> Settings.apps-query;
+                edited(t) => { Settings.apps-query-changed(t); }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    padding-right: 12px;
+                    for a[i] in Settings.apps: Rectangle {
+                        height: 48px;
+                        border-radius: 6px;
+                        background: ta.has-hover ? Theme.hover : transparent;
+                        Tile { x: 10px; y: 8px; letter: a.letter; tint: a.tint; icon: a.icon; has-icon: a.has-icon; size: 32px; }
+                        Text {
+                            x: 56px;
+                            width: parent.width - 66px;
+                            text: a.name;
+                            font-size: 14px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Settings.pick-app(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

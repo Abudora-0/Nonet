@@ -5,6 +5,9 @@
 //! - tap: tap 0, then type the digits. The code runs after a short pause, on the third digit,
 //!   or on Enter.
 //!
+//! - direct: no 0 at all. Typing a code on the numpad runs it. Only digits that start a known
+//!   code are held back, everything else types normally.
+//!
 //! A tap of 0 that no digit follows, or a digit typed within `hold_ms` of pressing 0, replays
 //! the keys so normal typing keeps working. A 0 typed right after another numpad key is
 //! always a normal 0, so numbers like 1005 are left alone.
@@ -28,6 +31,8 @@ pub enum Mode {
     Hold,
     Tap,
     Either,
+    /// No 0: the digits of a code are typed directly.
+    Direct,
 }
 
 impl Mode {
@@ -35,13 +40,18 @@ impl Mode {
         match s {
             "hold" => Mode::Hold,
             "tap" => Mode::Tap,
+            "direct" => Mode::Direct,
             _ => Mode::Either,
         }
     }
     pub fn hold(self) -> bool {
-        self != Mode::Tap
+        matches!(self, Mode::Hold | Mode::Either)
     }
     pub fn tap(self) -> bool {
+        matches!(self, Mode::Tap | Mode::Either)
+    }
+    /// Codes are typed after the start (a tap) or directly, so the pop-up says "type a code".
+    pub fn typed(self) -> bool {
         self != Mode::Hold
     }
 }
@@ -65,6 +75,8 @@ pub enum Phase {
     Replayed,
     /// Esc was pressed in command mode; swallow until 0 is released.
     Cancelled,
+    /// Direct mode: digits held back because they may start a code.
+    Direct,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,13 +125,15 @@ pub struct Numpad {
     pub mode: Mode,
     /// Pause after a tap or a digit before the code runs.
     pub wait_ms: u32,
+    /// The codes that exist, for direct mode.
+    pub codes: Vec<String>,
     t0: u32,
     last_num: Option<u32>,
 }
 
 impl Numpad {
     pub fn new(hold_ms: u32) -> Self {
-        Numpad { phase: Phase::Idle, code: String::new(), hold_ms, mode: Mode::Either, wait_ms: 700, t0: 0, last_num: None }
+        Numpad { phase: Phase::Idle, code: String::new(), hold_ms, mode: Mode::Either, wait_ms: 700, codes: Vec::new(), t0: 0, last_num: None }
     }
 
     fn typing_number(&self, time: u32) -> bool {
@@ -134,6 +148,42 @@ impl Numpad {
             acts.push(Act::Run(code));
         }
         Out::eat_with(acts)
+    }
+
+    fn is_code(&self, c: &str) -> bool {
+        self.codes.iter().any(|x| x == c)
+    }
+
+    fn starts_code(&self, c: &str) -> bool {
+        self.codes.iter().any(|x| x.starts_with(c))
+    }
+
+    fn longer_code(&self, c: &str) -> bool {
+        self.codes.iter().any(|x| x.len() > c.len() && x.starts_with(c))
+    }
+
+    /// After a digit in direct mode: run the code if nothing longer can follow, else wait.
+    fn direct_step(&mut self) -> Out {
+        if self.is_code(&self.code) && !self.longer_code(&self.code) {
+            return self.finish();
+        }
+        let show = if self.code.len() == 1 { Act::ShowPopup } else { Act::UpdatePopup };
+        Out::eat_with(vec![show, Act::StartTimer(self.wait_ms)])
+    }
+
+    /// The typed digits were not a code after all: type them for real, then `then`.
+    fn direct_replay(&mut self, then: Option<(u32, bool)>, time: u32) -> Out {
+        let mut keys: Vec<(u32, bool)> = Vec::new();
+        for c in self.code.chars() {
+            let vk = VK_NUMPAD0 + (c as u32 - '0' as u32);
+            keys.push((vk, true));
+            keys.push((vk, false));
+        }
+        keys.extend(then);
+        self.phase = Phase::Idle;
+        self.code.clear();
+        self.last_num = Some(time);
+        Out::eat_with(vec![Act::StopTimer, Act::HidePopup, Act::Replay(keys)])
     }
 
     pub fn is_idle(&self) -> bool {
@@ -157,7 +207,15 @@ impl Numpad {
             Phase::Idle => {
                 if k.down && (is0 || digit.is_some()) {
                     let typing = self.typing_number(k.time);
-                    if is0 && allowed && !typing {
+                    if let (Some(d), true) = (digit, self.mode == Mode::Direct) {
+                        if allowed && !typing && self.starts_code(&d.to_string()) {
+                            self.phase = Phase::Direct;
+                            self.code.clear();
+                            self.code.push(d);
+                            return self.direct_step();
+                        }
+                    }
+                    if is0 && allowed && !typing && self.mode != Mode::Direct {
                         self.phase = Phase::Pending;
                         self.t0 = k.time;
                         self.code.clear();
@@ -311,6 +369,40 @@ impl Numpad {
                 }
                 Out::pass()
             }
+            Phase::Direct => {
+                if let Some(d) = digit {
+                    if !k.down {
+                        return Out::eat();
+                    }
+                    let mut next = self.code.clone();
+                    next.push(d);
+                    if self.starts_code(&next) {
+                        self.code = next;
+                        return self.direct_step();
+                    }
+                    return self.direct_replay(Some((k.vk, true)), k.time);
+                }
+                if !k.down {
+                    return Out::pass();
+                }
+                match k.vk {
+                    VK_ESCAPE => {
+                        self.phase = Phase::Idle;
+                        self.code.clear();
+                        Out::eat_with(vec![Act::StopTimer, Act::HidePopup])
+                    }
+                    VK_BACK => {
+                        self.code.pop();
+                        if self.code.is_empty() {
+                            self.phase = Phase::Idle;
+                            return Out::eat_with(vec![Act::StopTimer, Act::HidePopup]);
+                        }
+                        Out::eat_with(vec![Act::UpdatePopup, Act::StartTimer(self.wait_ms)])
+                    }
+                    VK_RETURN if self.is_code(&self.code) => self.finish(),
+                    _ => self.direct_replay(Some((k.vk, true)), k.time),
+                }
+            }
             Phase::Replayed => {
                 if is0 {
                     if !k.down {
@@ -348,6 +440,13 @@ impl Numpad {
                 vec![Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)])]
             }
             Phase::Typing => self.finish().acts,
+            Phase::Direct => {
+                if self.is_code(&self.code) {
+                    self.finish().acts
+                } else {
+                    self.direct_replay(None, 0).acts
+                }
+            }
             _ => vec![],
         }
     }
@@ -613,6 +712,83 @@ mod tests {
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         let o = n.on_key(k(VK_NUMPAD0, false, 80), true);
         assert!(o.acts.contains(&Act::Replay(vec![(VK_NUMPAD0, true), (VK_NUMPAD0, false)])));
+        assert!(n.is_idle());
+    }
+
+    fn direct(codes: &[&str]) -> Numpad {
+        let mut n = Numpad::new(150);
+        n.mode = Mode::Direct;
+        n.codes = codes.iter().map(|c| c.to_string()).collect();
+        n
+    }
+    const D1: u32 = 0x61;
+    const D2: u32 = 0x62;
+    const D5: u32 = 0x65;
+
+    #[test]
+    fn direct_unique_code_runs_at_once() {
+        let mut n = direct(&["3", "12"]);
+        let o = n.on_key(k(D3, true, 0), true);
+        assert!(o.swallow);
+        assert!(o.acts.contains(&Act::Run("3".into())));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_prefix_waits_then_runs_on_second_digit() {
+        let mut n = direct(&["1", "12"]);
+        let o = n.on_key(k(D1, true, 0), true);
+        assert!(o.swallow && o.acts.contains(&Act::ShowPopup));
+        assert_eq!(n.phase, Phase::Direct);
+        n.on_key(k(D1, false, 40), true);
+        let o = n.on_key(k(D2, true, 120), true);
+        assert!(o.acts.contains(&Act::Run("12".into())));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_prefix_runs_shorter_code_after_pause() {
+        let mut n = direct(&["1", "12"]);
+        n.on_key(k(D1, true, 0), true);
+        let acts = n.on_timer();
+        assert!(acts.contains(&Act::Run("1".into())));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_unknown_digit_passes_and_guards_number() {
+        let mut n = direct(&["12"]);
+        let o = n.on_key(k(D5, true, 0), true);
+        assert!(!o.swallow);
+        // 1 right after another numpad key is part of a number, not a code.
+        let o = n.on_key(k(D1, true, 100), true);
+        assert!(!o.swallow);
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_mismatch_types_the_digits() {
+        let mut n = direct(&["12"]);
+        n.on_key(k(D1, true, 0), true);
+        let o = n.on_key(k(D3, true, 80), true);
+        assert!(o.swallow);
+        assert!(o.acts.contains(&Act::Replay(vec![(D1, true), (D1, false), (D3, true)])));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_incomplete_code_is_typed_after_pause() {
+        let mut n = direct(&["12"]);
+        n.on_key(k(D1, true, 0), true);
+        let acts = n.on_timer();
+        assert!(acts.contains(&Act::Replay(vec![(D1, true), (D1, false)])));
+        assert!(n.is_idle());
+    }
+
+    #[test]
+    fn direct_ignores_zero_as_trigger() {
+        let mut n = direct(&["12"]);
+        assert!(!n.on_key(k(VK_NUMPAD0, true, 0), true).swallow);
         assert!(n.is_idle());
     }
 }

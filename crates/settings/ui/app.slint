@@ -1,9 +1,10 @@
 import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 import { NumpadPage, RowData } from "numpad.slint";
-import { GeneralPage, WheelPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, Settings, PinRow } from "pages.slint";
+import { AppPicker } from "picker.slint";
+import { GeneralPage, WheelPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, Settings, PinRow, AppRow } from "pages.slint";
 export { RowData }
-export { Theme, Settings, PinRow }
+export { Theme, Settings, PinRow, AppRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -57,6 +58,7 @@ export component AppWindow inherits Window {
     in property <int> editing: -1;
     in property <int> kind;
     in-out property <string> target;
+    in property <string> target-view;
     in-out property <string> shortcut-name;
     in property <string> code1;
     in property <string> code2;
@@ -112,6 +114,7 @@ export component AppWindow inherits Window {
                     editing: root.editing;
                     kind: root.kind;
                     target <=> root.target;
+                    target-view: root.target-view;
                     shortcut-name <=> root.shortcut-name;
                     code1: root.code1;
                     code2: root.code2;
@@ -145,4 +148,5 @@ export component AppWindow inherits Window {
             }
         }
     }
+    if Settings.apps-open: AppPicker { width: root.width; height: root.height; }
 }
