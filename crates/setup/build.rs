@@ -3,7 +3,11 @@ use std::path::PathBuf;
 // Packs the release binaries into one compressed blob that the installer carries inside itself.
 // Build the agent and settings in release mode first. Without them the payload is empty.
 fn main() {
-    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../target/release");
+    // NONET_PAYLOAD_DIR points at another release folder, for builds made with a different target dir.
+    println!("cargo:rerun-if-env-changed=NONET_PAYLOAD_DIR");
+    let root = std::env::var_os("NONET_PAYLOAD_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../target/release"));
     let files = ["nonet.exe", "nonet-settings.exe"];
     let mut blob: Vec<u8> = Vec::new();
     let mut count = 0u32;

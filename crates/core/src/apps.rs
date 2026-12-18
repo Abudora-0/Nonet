@@ -70,3 +70,47 @@ mod tests {
         assert!(apps.iter().all(|a| a.target.to_ascii_lowercase().starts_with("shell:")));
     }
 }
+
+#[cfg(test)]
+mod icon_probe {
+    #[test]
+    #[ignore]
+    fn probe() {
+        let apps = super::installed();
+        let mut bad = 0;
+        for a in &apps {
+            let t = std::time::Instant::now();
+            let ok = crate::icon::load(crate::config::Kind::App, &a.target, 64).is_some();
+            if !ok {
+                bad += 1;
+                println!("NO ICON {} | {} ({} ms)", a.name, a.target, t.elapsed().as_millis());
+            }
+        }
+        println!("{} of {} without icon", bad, apps.len());
+    }
+
+    #[test]
+    #[ignore]
+    fn probe_threads() {
+        let apps = std::sync::Arc::new(super::installed());
+        let next = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let bad = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hs: Vec<_> = (0..3)
+            .map(|_| {
+                let (apps, next, bad) = (apps.clone(), next.clone(), bad.clone());
+                std::thread::spawn(move || loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(a) = apps.get(i) else { break };
+                    if crate::icon::load(crate::config::Kind::App, &a.target, 64).is_none() {
+                        bad.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        println!("NO ICON {} | {}", a.name, a.target);
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        println!("{} without icon (threads)", bad.load(std::sync::atomic::Ordering::SeqCst));
+    }
+}

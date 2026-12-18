@@ -49,7 +49,7 @@ fn latest(limit: usize) -> Vec<(PathBuf, SystemTime, u64)> {
     files
 }
 
-fn ago(t: SystemTime) -> String {
+pub fn ago(t: SystemTime) -> String {
     let secs = SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
     match secs {
         0..=59 => "just now".into(),

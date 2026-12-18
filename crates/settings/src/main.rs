@@ -146,6 +146,30 @@ fn refresh_apps(ui: &AppWindow) {
     g.set_apps(ModelRc::new(VecModel::from(rows)));
 }
 
+/// Swaps in icons that arrived after the picker list was built, without resetting its scroll.
+fn fill_app_icons(ui: &AppWindow) {
+    use slint::Model;
+    let g = ui.global::<Settings>();
+    if !g.get_apps_open() {
+        return;
+    }
+    let model = g.get_apps();
+    let view = APPS_VIEW.with(|v| v.borrow().clone());
+    for (row, &idx) in view.iter().enumerate() {
+        let Some(mut data) = model.row_data(row) else { continue };
+        if data.has_icon {
+            continue;
+        }
+        let target = APPS.with(|a| a.borrow().get(idx).map(|x| x.target.clone()));
+        let Some(target) = target else { continue };
+        if let Some(icon) = icon_of(Kind::App, &target) {
+            data.icon = icon;
+            data.has_icon = true;
+            model.set_row_data(row, data);
+        }
+    }
+}
+
 fn numpad_hint(mode: &str) -> &'static str {
     match mode {
         "hold" => "Hold 0, type a code, release.",
@@ -580,6 +604,7 @@ fn main() {
             *r.borrow_mut() = Some(Rc::new(move || {
                 if let (Some(ui), Ok(s)) = (weak.upgrade(), st.try_borrow()) {
                     rebuild(&ui, &s);
+                    fill_app_icons(&ui);
                 }
             }));
         });
@@ -1044,6 +1069,9 @@ fn main() {
         });
     }
 
+    if flag("--screenshot").is_none() {
+        ui.window().set_maximized(true);
+    }
     ui.run().expect("run");
     drop(status_timer);
 }

@@ -53,6 +53,18 @@ fn handler_exe(scheme: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n]))
 }
 
+/// Protocols handled by a Store app have no exe, so point at the app itself.
+fn store_handler(scheme: &str) -> Option<String> {
+    match scheme.to_ascii_lowercase().as_str() {
+        "ms-settings" => Some("shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel".into()),
+        "ms-screenclip" | "ms-screensketch" => Some("shell:AppsFolder\\Microsoft.ScreenSketch_8wekyb3d8bbwe!App".into()),
+        "ms-clock" => Some("shell:AppsFolder\\Microsoft.WindowsAlarms_8wekyb3d8bbwe!App".into()),
+        "ms-photos" => Some("shell:AppsFolder\\Microsoft.Windows.Photos_8wekyb3d8bbwe!App".into()),
+        "ms-windows-store" => Some("shell:AppsFolder\\Microsoft.WindowsStore_8wekyb3d8bbwe!App".into()),
+        _ => None,
+    }
+}
+
 /// Finds a bare program name such as notepad.exe on the search path.
 fn search_path(name: &str) -> Option<String> {
     let n = wide(name);
@@ -80,7 +92,7 @@ fn resolve(kind: Kind, target: &str) -> Option<String> {
     if let Some((scheme, _)) = t.split_once(':') {
         // A protocol such as ms-settings:, not a drive letter.
         if scheme.len() > 1 {
-            return handler_exe(scheme);
+            return handler_exe(scheme).or_else(|| store_handler(scheme));
         }
     }
     let expanded = expand_env(t);
@@ -231,5 +243,10 @@ mod tests {
         std::env::set_var("NONET_T", "x");
         assert_eq!(expand_env("%NONET_T%\\a"), "x\\a");
         assert_eq!(expand_env("100%"), "100%");
+    }
+
+    #[test]
+    fn settings_protocol_gets_an_icon() {
+        assert!(load(Kind::App, "ms-settings:", 64).is_some());
     }
 }

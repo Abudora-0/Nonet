@@ -1,6 +1,6 @@
 # Idle RAM and CPU of the agent, plus installed size of the release build.
 param([string]$Dir = "$PSScriptRoot\..\target\release", [int]$Seconds = 20)
-Get-Process nonet -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Get-Process nonet -ErrorAction SilentlyContinue) { Write-Host "Quit the running Nonet first: this test would clash with it."; exit 3 }
 $work = Join-Path $env:TEMP "nonet-measure"; New-Item -ItemType Directory -Force $work | Out-Null
 $env:NONET_CONFIG = Join-Path $work "config.toml"; $env:NONET_NO_AUTOSTART = "1"
 $p = Start-Process (Join-Path $Dir "nonet.exe") -PassThru

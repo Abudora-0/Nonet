@@ -184,7 +184,7 @@ pub struct Feature {
 
 pub const SLOTS: usize = 8;
 
-pub const FEATURES: [Feature; 10] = [
+pub const FEATURES: [Feature; 12] = [
     Feature { id: "search", name: "Search", hint: "Files and recents" },
     Feature { id: "switch", name: "Switch", hint: "Jump to a window" },
     Feature { id: "clipboard", name: "Clipboard", hint: "Recent copies" },
@@ -195,6 +195,8 @@ pub const FEATURES: [Feature; 10] = [
     Feature { id: "note", name: "Quick note", hint: "Jot one line" },
     Feature { id: "downloads", name: "Downloads", hint: "Latest downloads" },
     Feature { id: "folders", name: "Folders", hint: "Pinned folders" },
+    Feature { id: "voice", name: "Voice memo", hint: "Record a memo" },
+    Feature { id: "create", name: "Create", hint: "New folder or file" },
 ];
 
 pub const DEFAULT_SLOTS: [&str; SLOTS] = ["search", "switch", "clipboard", "screenshot", "apps", "media", "shelf", "note"];

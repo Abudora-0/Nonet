@@ -49,7 +49,7 @@ numpad_slash = true
 $log = Join-Path $env:APPDATA "Nonet\nonet.log"
 Remove-Item $log -ErrorAction SilentlyContinue
 
-Get-Process nonet -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*target*" } | Stop-Process -Force
+if (Get-Process nonet -ErrorAction SilentlyContinue) { Write-Host "Quit the running Nonet first: this test would clash with it."; exit 3 }
 [Kb]::InstallSink()
 $env:NONET_CONFIG = $cfg; $env:NONET_ACCEPT_INJECTED = "1"; $env:NONET_NO_AUTOSTART = "1"; $env:NONET_LOG = "1"
 $agent = Start-Process $Exe -PassThru

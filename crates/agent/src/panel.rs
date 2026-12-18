@@ -49,6 +49,8 @@ pub enum Kind {
     Note,
     Downloads,
     Folders,
+    Voice,
+    Create,
 }
 
 impl Kind {
@@ -63,6 +65,8 @@ impl Kind {
             "note" => Kind::Note,
             "downloads" => Kind::Downloads,
             "folders" => Kind::Folders,
+            "voice" => Kind::Voice,
+            "create" => Kind::Create,
             _ => return None,
         })
     }
@@ -74,7 +78,7 @@ impl Kind {
 
     /// Kinds that take typed text from the keyboard.
     fn is_text(self) -> bool {
-        matches!(self, Kind::Search | Kind::Switch | Kind::Note)
+        matches!(self, Kind::Search | Kind::Switch | Kind::Note | Kind::Create)
     }
 }
 
@@ -149,7 +153,7 @@ fn ensure_class() {
         if GetClassInfoW(Some(inst.into()), CLASS, &mut wc).is_ok() {
             return;
         }
-        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() };
+        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
     }
 }
@@ -165,6 +169,10 @@ fn cursor() -> (i32, i32) {
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
     match msg {
+        WM_SETCURSOR => {
+            SetCursor(LoadCursorW(None, IDC_ARROW).ok());
+            return LRESULT(1);
+        }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         // The Shelf gets real mouse input so a press can turn into a drag out of the panel.
         WM_LBUTTONDOWN if PASS.load(Relaxed) => {
@@ -229,6 +237,8 @@ fn build(kind: Kind, query: &str, cfg: &Config) -> Content {
         Kind::Note => crate::note::content(query),
         Kind::Downloads => crate::downloads::content(cfg),
         Kind::Folders => folders_content(cfg),
+        Kind::Voice => crate::voice::content(),
+        Kind::Create => crate::create::content(query),
     }
 }
 
@@ -773,6 +783,58 @@ fn activate(idx: usize, ctrl: bool) {
                 save_note(&query);
             }
         }
+        Kind::Voice => voice_click(idx),
+        Kind::Create => create_item(idx, &query),
+    }
+}
+
+fn voice_click(idx: usize) {
+    use crate::voice::Click;
+    let cfg = crate::app::with(|a| a.cfg.clone());
+    match crate::voice::click(idx) {
+        Some(Click::Toggle) => {
+            crate::close_wheel();
+            let Some(cfg) = cfg else { return };
+            if crate::voice::is_recording() {
+                match crate::voice::stop() {
+                    Some(path) => popup::show_message(&cfg, "", "Memo saved", &path.to_string_lossy()),
+                    None => {}
+                }
+            } else {
+                match crate::voice::start() {
+                    Ok(_) => popup::show_message(&cfg, "", "Recording", "Open the wheel and choose Voice memo to stop."),
+                    Err(e) => popup::show_message(&cfg, "", "Could not record", &e),
+                }
+            }
+        }
+        Some(Click::Play(path)) => {
+            crate::close_wheel();
+            crate::launch::open(&path.to_string_lossy(), "");
+        }
+        Some(Click::Folder) => {
+            crate::close_wheel();
+            let _ = std::fs::create_dir_all(crate::voice::folder());
+            crate::launch::open(&crate::voice::folder().to_string_lossy(), "");
+        }
+        None => {}
+    }
+}
+
+fn create_item(idx: usize, typed: &str) {
+    let cfg = crate::app::with(|a| a.cfg.clone());
+    match crate::create::make(idx, typed) {
+        Ok(path) => {
+            crate::close_wheel();
+            crate::create::reveal(&path);
+        }
+        Err(e) => {
+            with_live(|l| {
+                l.content.footer = e;
+                l.content.footer_error = true;
+                render(l);
+            });
+            let _ = cfg;
+        }
     }
 }
 
@@ -823,6 +885,10 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
             c.rows.push(r);
         }
         (c, "")
+    } else if kind == "voice" {
+        (crate::voice::content(), "")
+    } else if kind == "create" {
+        (crate::create::content(""), "")
     } else if kind == "downloads" {
         (crate::downloads::content(&Config::default()), "")
     } else if kind == "apps" {

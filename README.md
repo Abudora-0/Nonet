@@ -43,7 +43,7 @@ Hold the middle mouse button for 200 ms and the wheel opens. Move toward a slice
 
 If you have no middle button, press Alt + ` to open the same wheel and click a slice. The hotkey can be changed in settings. On a precision touchpad, a three-finger tap opens the wheel too. Windows runs its own action on that tap (Search by default), so set Three-finger tap to Nothing under Touchpad, Advanced gestures.
 
-The wheel holds eight slices, clockwise from the top. Which features sit on it, and in what order, is your choice on the Features page of the settings. Ten are available:
+The wheel holds eight slices, clockwise from the top. Which features sit on it, and in what order, is your choice on the Features page of the settings. Twelve are available:
 
 | Feature | What it does |
 | --- | --- |
@@ -57,6 +57,8 @@ The wheel holds eight slices, clockwise from the top. Which features sit on it, 
 | Quick note | Appends one line with a time stamp to a text file. |
 | Downloads | The 30 latest downloaded files. Click one to open it, or drag it out into a folder to move it. |
 | Folders | Your pinned folders, one click away. |
+| Voice memo | Records the microphone to a WAV file in `%APPDATA%\Nonet\recordings`. Recording goes on after the wheel closes, and you stop it from the same panel. Past memos are listed there, one click plays them. |
+| Create | Makes a new folder, text file or Markdown file in the folder you came from (the Explorer window that had focus, or the Desktop). Type a name first, or leave it empty. The new item is selected so F2 renames it. |
 
 Typing a numpad code while the wheel is open runs it when you release the button or press Enter, depending on a setting.
 
@@ -79,7 +81,7 @@ The settings window follows Windows light and dark mode, or you can pick one of 
 
 ## Install
 
-Download `Nonet-0.1.1-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+Download `Nonet-0.1.2-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
@@ -90,6 +92,8 @@ cargo build --release -p nonet-setup
 ```
 
 The second build packs the other two programs into the installer, so run the builds in that order. The installer works per user. It copies Nonet to `%LOCALAPPDATA%\Programs\Nonet`, adds a Start menu shortcut and a Settings entry under Apps, and starts Nonet with Windows. It never asks for administrator rights. `nonet-setup.exe --silent` skips the dialogs.
+
+The Start menu shortcut has the hotkey Ctrl+Alt+N. If you quit Nonet from the tray, that hotkey starts it again, and while it runs it opens the settings. The settings window opens maximized.
 
 To remove it, use Settings, Apps, Installed apps. Your settings in `%APPDATA%\Nonet` stay.
 
@@ -109,6 +113,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 ## Privacy and limits
 
 - Nonet makes no network calls and needs no admin rights.
+- A voice memo records only after you start it, and stops when you stop it, quit Nonet, or an hour passes. Windows shows its own microphone indicator while it records.
 - Clipboard history stays in memory and is lost when Nonet exits. Content that password managers mark as private is skipped.
 - The shelf stores references to files, never copies. Settings, notes and the shelf live in `%APPDATA%\Nonet`.
 - The triggers may not work while a window running as administrator has focus.

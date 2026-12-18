@@ -187,7 +187,7 @@ fn ensure_class() {
         if GetClassInfoW(Some(inst.into()), CLASS, &mut wc).is_ok() {
             return;
         }
-        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() };
+        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&wc);
     }
 }
@@ -195,6 +195,11 @@ fn ensure_class() {
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // The system can leave a busy cursor over a window that never asked for one.
+        WM_SETCURSOR => {
+            SetCursor(LoadCursorW(None, IDC_ARROW).ok());
+            LRESULT(1)
+        }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }

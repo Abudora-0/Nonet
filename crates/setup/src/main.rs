@@ -101,6 +101,9 @@ fn register_uninstall(dir: &Path, size_kb: u32) {
     }
 }
 
+/// Virtual key N in the low byte, Ctrl and Alt in the high byte.
+const START_HOTKEY: u16 = 0x4E | ((0x02 | 0x04) << 8);
+
 fn start_menu_link(target: &Path) -> windows::core::Result<()> {
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
     let link = appdata.join(r"Microsoft\Windows\Start Menu\Programs\Nonet.lnk");
@@ -112,6 +115,8 @@ fn start_menu_link(target: &Path) -> windows::core::Result<()> {
         let d = wide(&target.parent().unwrap_or(Path::new("")).to_string_lossy());
         sl.SetWorkingDirectory(PCWSTR(d.as_ptr()))?;
         sl.SetDescription(w!("Nonet"))?;
+        // Ctrl+Alt+N starts Nonet when it is closed, or opens its settings when it is running.
+        sl.SetHotkey(START_HOTKEY)?;
         let file: IPersistFile = sl.cast()?;
         let l = wide(&link.to_string_lossy());
         file.Save(PCWSTR(l.as_ptr()), true)

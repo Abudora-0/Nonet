@@ -59,21 +59,20 @@ export component Tile inherits Rectangle {
     width: size;
     height: size;
     border-radius: 6px;
-    background: root.has-icon ? transparent : tint;
+    background: root.has-icon ? transparent : Theme.hover;
     if root.has-icon: Image {
         source: root.icon;
         width: parent.width;
         height: parent.height;
         image-fit: contain;
     }
-    if !root.has-icon: Text {
-        text: root.letter;
-        font-family: Theme.font;
-        font-size: root.size * 0.45;
-        font-weight: 600;
-        color: #FFFFFF;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    // No real icon yet, or none exists: a quiet generic app glyph, not a colored letter.
+    if !root.has-icon: Icon {
+        d: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 9h16M7 6.5h.01M10 6.5h.01";
+        size: root.size * 0.6;
+        tint: Theme.secondary;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
 }
 

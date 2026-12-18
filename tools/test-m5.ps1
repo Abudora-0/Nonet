@@ -54,7 +54,7 @@ $logdir = Join-Path $work "appdata"; New-Item -ItemType Directory $logdir | Out-
 $log = Join-Path $logdir "Nonet\nonet.log"
 $notes = Join-Path $logdir "Nonet\notes.txt"
 
-Get-Process nonet -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Get-Process nonet -ErrorAction SilentlyContinue) { Write-Host "Quit the running Nonet first: this test would clash with it."; exit 3 }
 [In]::InstallSinks()
 $env:NONET_CONFIG = $cfg; $env:NONET_ACCEPT_INJECTED = "1"; $env:NONET_NO_AUTOSTART = "1"; $env:NONET_LOG = "1"; $env:APPDATA = $logdir
 $agent = Start-Process $Exe -PassThru

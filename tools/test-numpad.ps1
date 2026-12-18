@@ -65,7 +65,7 @@ args = '/c echo hit-$c >> "$hits"'
 "@ | Add-Content $cfg -Encoding utf8
 }
 
-Get-Process nonet -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Get-Process nonet -ErrorAction SilentlyContinue) { Write-Host "Quit the running Nonet first: this test would clash with it."; exit 3 }
 [Kb]::InstallSink()
 $env:NONET_CONFIG = $cfg; $env:NONET_ACCEPT_INJECTED = "1"; $env:NONET_NO_AUTOSTART = "1"
 $agent = Start-Process $Exe -PassThru

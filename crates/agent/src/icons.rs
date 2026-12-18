@@ -33,6 +33,8 @@ pub const VOL_DOWN: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16.5 9.5a3.5 3.5 0 0 1 
 pub const VOL_UP: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16.5 9.5a3.5 3.5 0 0 1 0 5", "M19 7a7 7 0 0 1 0 10"];
 pub const VOL_MUTE: &[&str] = &["M4 9v6h4l5 4V5L8 9z", "M16 9l5 6M21 9l-5 6"];
 pub const MIC: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"];
+pub const STOP: &[&str] = &["M7 7h10v10H7z"];
+pub const CREATE: &[&str] = &["M12 5v14M5 12h14"];
 pub const MIC_OFF: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4", "M4 4l16 16"];
 
 /// The wheel icon of a feature id.
@@ -48,6 +50,8 @@ pub fn for_feature(id: &str) -> &'static [&'static str] {
         "note" => NOTE,
         "downloads" => DOWNLOADS,
         "folders" => FOLDERS,
+        "voice" => MIC,
+        "create" => CREATE,
         _ => FILE,
     }
 }

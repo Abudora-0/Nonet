@@ -4,6 +4,7 @@ mod app;
 mod appicon;
 mod autostart;
 mod clipboard;
+mod create;
 mod downloads;
 mod gfx;
 mod glass;
@@ -26,6 +27,7 @@ mod touchpad;
 mod trigger;
 mod uninstall;
 mod util;
+mod voice;
 mod wheel;
 
 use app::App;
@@ -128,7 +130,7 @@ fn preview(args: &[String]) {
         "popup" => popup::preview(&out, &code, pal, scale, false),
         "message" => popup::preview(&out, &code, pal, scale, true),
         "wheel" => wheel::preview(&out, hover, pal, scale),
-        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
+        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" | "voice" | "create" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -526,6 +528,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     launch::open(&nonet_core::paths::data_dir().to_string_lossy(), "");
                 }
                 tray::ID_EXIT => {
+                    let _ = voice::stop();
                     tray::remove(hwnd);
                     PostQuitMessage(0);
                 }
