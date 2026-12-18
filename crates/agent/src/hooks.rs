@@ -158,7 +158,11 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         } else {
             false
         };
+        let before = a.numpad.phase;
         let out = a.numpad.on_key(key, allowed);
+        if before != crate::numpad::Phase::Idle || allowed || out.swallow {
+            crate::trace!("numpad vk={:#04x} down={} allowed={} {:?} -> {:?} swallow={}", vk, down, allowed, before, a.numpad.phase, out.swallow);
+        }
         crate::numpad::BUSY.store(!a.numpad.is_idle(), Relaxed);
         Some((out, a.hwnd))
     });

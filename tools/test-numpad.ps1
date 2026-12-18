@@ -134,7 +134,7 @@ try {
     Check "top row 1 not swallowed (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq 'top1')
   } else {
     # tap mode: tap 0, then type the code
-    [Kb]::Take() | Out-Null; Press $N0 60; Pump 1100
+    [Kb]::Take() | Out-Null; Press $N0 60; Pump 2300
     Check "lone tap still types 0 after the wait (got '$([Kb]::Typed)')" ([Kb]::Typed.ToString() -eq '0')
 
     Fresh; [Kb]::Take() | Out-Null
@@ -153,6 +153,10 @@ try {
     Fresh
     Press $N0 60; Pump 200; Press 0x61; Press 0x1B; Pump 1500
     Check "Esc cancels (hits '$(Hits)')" ((Hits) -eq '')
+
+    Fresh
+    Press $N0 60; Pump 1100; Press 0x61; Press 0x62; WaitHits 4000
+    Check "slow first digit still counts (hits '$(Hits)')" ((Hits) -eq 'hit-12')
 
     Fresh
     Press $N0 250; Pump 200; Press 0x61; Press 0x62; WaitHits 4000

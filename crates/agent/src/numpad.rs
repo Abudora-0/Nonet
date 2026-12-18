@@ -15,6 +15,9 @@ pub const VK_NUMPAD0: u32 = 0x60;
 pub const VK_RETURN: u32 = 0x0D;
 
 /// A 0 pressed this soon after another numpad key is part of a number being typed.
+/// How long a tapped 0 waits for the first digit. Longer than the pause between digits,
+/// because reaching for the first key takes longer than typing the next one.
+const ARM_MS: u32 = 1500;
 const NUMBER_GUARD_MS: u32 = 800;
 
 /// True while the machine is not idle, so the hook knows to look at every key.
@@ -172,7 +175,7 @@ impl Numpad {
                     if self.mode.tap() {
                         // Whether quick or long, wait for the digits that usually follow.
                         self.phase = Phase::Armed;
-                        return Out::eat_with(vec![Act::StartTimer(self.wait_ms)]);
+                        return Out::eat_with(vec![Act::StartTimer(ARM_MS.max(self.wait_ms))]);
                     }
                     self.phase = Phase::Idle;
                     let mut acts = vec![Act::StopTimer];
@@ -205,7 +208,7 @@ impl Numpad {
                     if self.code.is_empty() && self.mode.tap() {
                         // Held a little long, then let go: keep the pop-up for the digits.
                         self.phase = Phase::Typing;
-                        return Out::eat_with(vec![Act::StartTimer(self.wait_ms)]);
+                        return Out::eat_with(vec![Act::StartTimer(ARM_MS.max(self.wait_ms))]);
                     }
                     self.phase = Phase::Idle;
                     let code = std::mem::take(&mut self.code);
@@ -518,7 +521,7 @@ mod tests {
         n.on_key(k(VK_NUMPAD0, true, 0), true);
         let o = n.on_key(k(VK_NUMPAD0, false, 90), true);
         assert!(o.swallow);
-        assert_eq!(o.acts, vec![Act::StartTimer(700)]);
+        assert_eq!(o.acts, vec![Act::StartTimer(1500)]);
         assert_eq!(n.phase, Phase::Armed);
         let o = n.on_key(k(D7, true, 400), true);
         assert!(o.swallow && o.acts.contains(&Act::ShowPopup));
