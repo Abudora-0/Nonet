@@ -3,8 +3,11 @@
 pub mod codes;
 pub mod apps;
 pub mod config;
+pub mod customize;
 pub mod icon;
 pub mod paths;
+pub mod templates;
 pub mod theme;
+pub mod vault;
 
 pub use config::{Config, CreateItem, Kind, Pinned, Shortcut};

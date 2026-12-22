@@ -29,6 +29,9 @@ pub static SCALE_BITS: AtomicU32 = AtomicU32::new(0x3F80_0000);
 pub static HOVER: AtomicI32 = AtomicI32::new(-1);
 /// How many slices hold a feature. Slices after it are empty.
 pub static SLOT_COUNT: AtomicUsize = AtomicUsize::new(SLOTS);
+/// The page in front, and the slice the Shelf is on, or -1.
+static PAGE: AtomicUsize = AtomicUsize::new(0);
+static SHELF_AT: AtomicI32 = AtomicI32::new(-1);
 
 pub fn scale() -> f32 {
     f32::from_bits(SCALE_BITS.load(Relaxed))
@@ -53,6 +56,11 @@ pub fn slice_at_screen(x: i32, y: i32) -> i32 {
     let dx = (x - CENTER_X.load(Relaxed)) as f32 / s;
     let dy = (y - CENTER_Y.load(Relaxed)) as f32 / s;
     slice_at(dx, dy).filter(|&i| i < SLOT_COUNT.load(Relaxed)).map(|i| i as i32).unwrap_or(-1)
+}
+
+pub fn is_shelf_at(x: i32, y: i32) -> bool {
+    let s = slice_at_screen(x, y);
+    s >= 0 && s == SHELF_AT.load(Relaxed)
 }
 
 pub fn inside_disc(x: i32, y: i32) -> bool {
@@ -99,11 +107,21 @@ pub struct View<'a> {
     pub hover: Option<usize>,
     pub selected: Option<usize>,
     pub slots: &'a [&'static Feature],
+    /// Page in front and number of pages.
+    pub page: (usize, usize),
 }
 
 /// The features shown on the wheel, in slice order.
 pub fn features_of(cfg: &Config) -> Vec<&'static Feature> {
     theme::normalize_slots(&cfg.wheel.slots).iter().filter_map(|id| theme::feature(id)).collect()
+}
+
+fn pages(all: &[&'static Feature]) -> usize {
+    all.len().div_ceil(SLOTS).max(1)
+}
+
+fn on_page(all: &[&'static Feature], page: usize) -> Vec<&'static Feature> {
+    all.iter().skip(page * SLOTS).take(SLOTS).copied().collect()
 }
 
 /// Paints the wheel centered in a `WIN` x `WIN` canvas.
@@ -148,6 +166,13 @@ pub fn paint(c: &Canvas, v: &View) {
         }
         None => c.logo(cx - 38.0, cy - 38.0, 76.0, p.text, p.accent),
     }
+    let (page, count) = v.page;
+    if count > 1 {
+        let x0 = cx - (count - 1) as f32 * 6.0;
+        for i in 0..count {
+            c.fill_circle(x0 + i as f32 * 12.0, cy + DEAD_R - 12.0, 3.0, if i == page { p.accent } else { with_alpha(p.secondary, 0.4) });
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -167,11 +192,37 @@ struct Live {
     selected: Option<usize>,
     code: String,
     slots: Vec<&'static Feature>,
+    all: Vec<&'static Feature>,
 }
 
 thread_local! {
     static WHEEL: RefCell<Option<Live>> = const { RefCell::new(None) };
     static PREV_FG: RefCell<isize> = const { RefCell::new(0) };
+    /// The folder window meant for new files, and the one meant for a paste.
+    static FOLDERS: RefCell<(isize, isize)> = const { RefCell::new((0, 0)) };
+}
+
+/// Remembers which Explorer window the user means: the one under the mouse when the mouse opened
+/// the wheel, otherwise the one in use.
+fn note_folders(mode: Mode, pt: POINT) {
+    use crate::explorer::{is_folder_window, window_at};
+    let only = |h: HWND| if is_folder_window(h) { h.0 as isize } else { 0 };
+    let (front, under) = (only(previous_window()), only(window_at(pt)));
+    let or = |a: isize, b: isize| if a != 0 { a } else { b };
+    let pair = if mode == Mode::Hold { (or(under, front), or(under, front)) } else { (or(front, under), front) };
+    FOLDERS.with(|f| *f.borrow_mut() = pair);
+}
+
+fn some_window(h: isize) -> Option<HWND> {
+    (h != 0).then_some(HWND(h as *mut _))
+}
+
+pub fn folder_window() -> Option<HWND> {
+    some_window(FOLDERS.with(|f| f.borrow().0))
+}
+
+pub fn paste_folder() -> Option<HWND> {
+    some_window(FOLDERS.with(|f| f.borrow().1))
 }
 
 pub fn previous_window() -> HWND {
@@ -213,12 +264,47 @@ fn redraw(live: &Live) {
     let Ok(surface) = Surface::new(&live.gfx, WIN, WIN) else { return };
     live.gfx.origin.set((live.center.0 - surface.w / 2, live.center.1 - surface.h / 2));
     crate::trace!("redraw surface {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
-    let view = View { hover: live.hover, selected: live.selected, slots: &live.slots };
+    let view = View { hover: live.hover, selected: live.selected, slots: &live.slots, page: (PAGE.load(Relaxed), pages(&live.all)) };
     let _ = surface.draw(&live.gfx, |c| paint(c, &view));
     crate::trace!("redraw draw {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
     let half = surface.w / 2;
     surface.present(live.hwnd, live.center.0 - half, live.center.1 - surface.h / 2);
     crate::trace!("redraw present {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+}
+
+fn note_page(page: usize, slots: &[&'static Feature]) {
+    PAGE.store(page, Relaxed);
+    SLOT_COUNT.store(slots.len(), Relaxed);
+    SHELF_AT.store(slots.iter().position(|f| f.id == "shelf").map(|i| i as i32).unwrap_or(-1), Relaxed);
+}
+
+/// Turns to the next or previous page of features, around the end.
+pub fn turn_page(forward: bool) {
+    let count = WHEEL.with(|w| w.borrow().as_ref().map(|l| pages(&l.all))).unwrap_or(1);
+    if count < 2 {
+        return;
+    }
+    crate::panel::close();
+    WHEEL.with(|w| {
+        if let Some(live) = w.borrow_mut().as_mut() {
+            let page = (PAGE.load(Relaxed) + if forward { 1 } else { count - 1 }) % count;
+            live.slots = on_page(&live.all, page);
+            live.selected = None;
+            note_page(page, &live.slots);
+            live.hover = live.hover.filter(|h| *h < live.slots.len());
+            crate::trace!("wheel page {}", page);
+            redraw(live);
+        }
+    });
+}
+
+/// Hides or shows the wheel while files are dragged out of a panel.
+pub fn set_visible(on: bool) {
+    WHEEL.with(|w| {
+        if let Some(live) = w.borrow().as_ref() {
+            let _ = unsafe { ShowWindow(live.hwnd, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+        }
+    });
 }
 
 /// Opens the wheel at the cursor. `t0` is when the trigger fired, for the timing log.
@@ -236,6 +322,7 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
         let cy = pt.y.clamp(work.top + half, (work.bottom - half).max(work.top + half));
 
         PREV_FG.with(|p| *p.borrow_mut() = GetForegroundWindow().0 as isize);
+        note_folders(mode, pt);
         if cfg.appearance.glass {
             glass::ensure(glass::around_wheel(work, cx, cy, scale));
         }
@@ -259,9 +346,10 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
             return;
         };
         crate::shelf::register_target(hwnd, crate::shelf::Area::Wheel);
-        let slots = features_of(cfg);
-        SLOT_COUNT.store(slots.len(), Relaxed);
-        let live = Live { hwnd, gfx, center: (cx, cy), hover: None, selected: None, code: String::new(), slots };
+        let all = features_of(cfg);
+        let slots = on_page(&all, 0);
+        note_page(0, &slots);
+        let live = Live { hwnd, gfx, center: (cx, cy), hover: None, selected: None, code: String::new(), slots, all };
         crate::trace!("wheel window ready {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
         redraw(&live);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -369,7 +457,7 @@ pub fn disc_rect() -> Option<(i32, i32, i32)> {
 
 /// Runs what a slice does. Slices that need a flyout open one beside the wheel.
 pub fn activate(cfg: &Config, slice: usize) {
-    let Some(feature) = features_of(cfg).get(slice).copied() else { return };
+    let Some(feature) = features_of(cfg).get(PAGE.load(Relaxed) * SLOTS + slice).copied() else { return };
     crate::trace!("wheel activate {}", feature.id);
     match feature.id {
         "screenshot" => {
@@ -394,7 +482,9 @@ pub fn preview(path: &str, hover: Option<usize>, pal: nonet_core::theme::Palette
     render_png(&g, WIN, WIN, path, |c| {
         c.fill_rect((0.0, 0.0, WIN, WIN), Rgba::solid(if pal.dark { 0x202024 } else { 0xD6D6DA }));
         let slots: Vec<&Feature> = theme::DEFAULT_SLOTS.iter().filter_map(|id| theme::feature(id)).collect();
-        paint(c, &View { hover, selected: None, slots: &slots });
+        // A hover past the first page previews the second one.
+        let page = hover.unwrap_or(0) / SLOTS;
+        paint(c, &View { hover: hover.map(|h| h % SLOTS), selected: None, slots: &on_page(&slots, page), page: (page, 2) });
     })?;
     Ok(())
 }

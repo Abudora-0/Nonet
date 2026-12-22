@@ -36,6 +36,23 @@ pub const MIC: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0
 pub const STOP: &[&str] = &["M7 7h10v10H7z"];
 pub const CREATE: &[&str] = &["M12 5v14M5 12h14"];
 pub const MIC_OFF: &[&str] = &["M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M6 11a6 6 0 0 0 12 0", "M12 17v4", "M4 4l16 16"];
+pub const MORE: &[&str] = &["M7 10l5 5 5-5"];
+pub const PLAY: &[&str] = &["M8 5l11 7-11 7z"];
+pub const PAUSE: &[&str] = &["M8 5v14M16 5v14"];
+pub const TRASH: &[&str] = &["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13"];
+pub const CHECK: &[&str] = &["M6 12.5l4 4 8-9"];
+pub const UNDO: &[&str] = &["M9 7L4 12l5 5", "M4 12h10a5 5 0 0 1 5 5v2"];
+pub const KEY: &[&str] = &["M4 15a4 4 0 1 0 8 0a4 4 0 1 0-8 0Z", "M11 12l9-9M16 7l3 3"];
+pub const PAINT: &[&str] = &["M4 5h13v5H4z", "M17 7h3v6h-8v3", "M10 16h4v5h-4z"];
+pub const GAUGE: &[&str] = &["M4 17a8.5 8.5 0 1 1 16 0", "M12 15l4-5"];
+pub const CHART: &[&str] = &["M4 20h16", "M7 16v-5M12 16V6M17 16v-8"];
+pub const CPU: &[&str] = &["M7 7h10v10H7z", "M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"];
+pub const MEMORY: &[&str] = &["M3 8h18v8H3z", "M7 11v2M11 11v2M15 11v2", "M6 16v3M12 16v3M18 16v3"];
+pub const DISK: &[&str] = &["M4 6h16v12H4z", "M4 14h16", "M16.5 16h.5"];
+pub const CLOCK: &[&str] = &["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z", "M12 7v5l3 2"];
+pub const WIFI: &[&str] = &["M4 10a12 12 0 0 1 16 0", "M7 13.5a7.5 7.5 0 0 1 10 0", "M10 17a3 3 0 0 1 4 0"];
+pub const BATTERY: &[&str] = &["M4 8h14v8H4z", "M21 11v2", "M7 11v2M10 11v2"];
+pub const POWER: &[&str] = &["M12 4v8", "M7.5 7a7 7 0 1 0 9 0"];
 
 /// The wheel icon of a feature id.
 pub fn for_feature(id: &str) -> &'static [&'static str] {
@@ -52,6 +69,10 @@ pub fn for_feature(id: &str) -> &'static [&'static str] {
         "folders" => FOLDERS,
         "voice" => MIC,
         "create" => CREATE,
+        "usage" => GAUGE,
+        "stats" => CHART,
+        "passwords" => KEY,
+        "customize" => PAINT,
         _ => FILE,
     }
 }

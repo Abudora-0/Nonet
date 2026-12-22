@@ -1,7 +1,6 @@
 import { Theme } from "theme.slint";
-import { Tile, Field, QuietButton, IconButton } from "widgets.slint";
+import { Tile, Field, QuietButton, IconButton, NScroll } from "widgets.slint";
 import { Settings } from "pages.slint";
-import { ScrollView } from "std-widgets.slint";
 
 // Installed apps, as a sheet over the window. Picking one fills the shortcut or pins it.
 export component AppPicker inherits Rectangle {
@@ -35,7 +34,7 @@ export component AppPicker inherits Rectangle {
                 text <=> Settings.apps-query;
                 edited(t) => { Settings.apps-query-changed(t); }
             }
-            ScrollView {
+            NScroll {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 2px;

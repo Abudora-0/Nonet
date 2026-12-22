@@ -1,34 +1,37 @@
 //! Create: new folders and files in the folder you were just looking at, without the right click.
-//! The place is the folder of the Explorer window that had focus, or the Desktop.
+//! The place is the Explorer window you are working in, or the Desktop.
 
+use crate::explorer;
 use crate::icons;
 use crate::panel::{Content, IconSpec, Row};
+use nonet_core::{templates, CreateItem};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Shell::{FOLDERID_Desktop, IShellWindows, IWebBrowserApp, SHGetKnownFolderPath, ShellWindows, KF_FLAG_DEFAULT};
-use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
-struct Item {
-    title: &'static str,
-    sub: &'static str,
-    glyph: &'static [&'static str],
-    /// Default name and extension. None for a folder.
-    file: Option<(&'static str, &'static str)>,
+/// Where new things go, and the window that shows that folder.
+#[derive(Clone, Default)]
+struct Place {
+    dir: PathBuf,
+    window: isize,
 }
 
-const ITEMS: [Item; 4] = [
-    Item { title: "Folder", sub: "A new empty folder", glyph: icons::FOLDER, file: None },
-    Item { title: "Text document", sub: "An empty .txt file", glyph: icons::TEXT, file: Some(("New text document", "txt")) },
-    Item { title: "Markdown file", sub: "An empty .md file", glyph: icons::NOTE, file: Some(("New note", "md")) },
-    Item { title: "Folder for today", sub: "Named with today's date", glyph: icons::FOLDER, file: None },
-];
+#[derive(Clone)]
+enum What {
+    Folder,
+    Today,
+    /// Default name and extension of an empty file.
+    Empty(&'static str, &'static str),
+    /// The typed text is a whole file name, such as main.py.
+    Typed(String),
+    Custom(CreateItem),
+}
 
 thread_local! {
-    static WHERE_: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
+    static PLACE: RefCell<Place> = RefCell::new(Place::default());
+    static ROWS: RefCell<Vec<What>> = const { RefCell::new(Vec::new()) };
 }
 
 fn desktop() -> PathBuf {
@@ -40,110 +43,64 @@ fn desktop() -> PathBuf {
     }
 }
 
-fn class_of(hwnd: HWND) -> String {
-    let mut buf = [0u16; 64];
-    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
-    String::from_utf16_lossy(&buf[..n.min(buf.len())])
-}
-
-/// file:///C:/a%20b to C:\a b, file://server/share to \\server\share.
-fn path_from_url(url: &str) -> Option<PathBuf> {
-    let rest = url.strip_prefix("file://")?;
-    let (host, path) = match rest.strip_prefix('/') {
-        Some(p) => ("", p),
-        None => rest.split_once('/').unwrap_or((rest, "")),
-    };
-    let mut bytes = Vec::new();
-    let raw = path.as_bytes();
-    let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'%' && i + 2 < raw.len() {
-            if let Some(v) = std::str::from_utf8(&raw[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                bytes.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        bytes.push(raw[i]);
-        i += 1;
-    }
-    let decoded = String::from_utf8(bytes).ok()?.replace('/', "\\");
-    Some(PathBuf::from(if host.is_empty() { decoded } else { format!("\\\\{host}\\{decoded}") }))
-}
-
-/// The folder shown by the Explorer window `hwnd`.
-fn explorer_folder(hwnd: HWND) -> Option<PathBuf> {
-    unsafe {
-        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).ok()?;
-        let count = windows.Count().ok()?;
-        for i in 0..count {
-            let Ok(item) = windows.Item(&VARIANT::from(i)) else { continue };
-            let Ok(app) = item.cast::<IWebBrowserApp>() else { continue };
-            if app.HWND().map(|h| h.0 as isize) != Ok(hwnd.0 as isize) {
-                continue;
-            }
-            let url = String::from_utf16_lossy(&app.LocationURL().ok()?);
-            return path_from_url(&url).filter(|p| p.is_dir());
-        }
-        None
-    }
-}
-
-/// Where new things go for the window that had focus before the wheel opened.
-pub fn target_dir(prev: HWND) -> PathBuf {
+fn find_place() -> Place {
     // Lets the end-to-end test keep its files out of the real Desktop.
     if let Some(p) = std::env::var_os("NONET_CREATE_DIR") {
-        return PathBuf::from(p);
+        return Place { dir: PathBuf::from(p), window: 0 };
     }
-    if !prev.0.is_null() && class_of(prev) == "CabinetWClass" {
-        if let Some(p) = explorer_folder(prev) {
-            return p;
+    if let Some(h) = crate::wheel::folder_window() {
+        if let Some(dir) = explorer::folder_of(h) {
+            return Place { dir, window: h.0 as isize };
         }
     }
-    desktop()
+    Place { dir: desktop(), window: 0 }
 }
 
 fn shown(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
+/// "main.py" is a file name. "v1.2" and "notes" are not.
+fn is_file_name(typed: &str) -> bool {
+    let ext = Path::new(typed).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    nonet_core::paths::valid_file_name(typed) && ext.len() <= 8 && ext.starts_with(|c: char| c.is_ascii_alphabetic()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
 pub fn content(query: &str) -> Content {
     if query.is_empty() {
-        let dir = target_dir(crate::wheel::previous_window());
-        WHERE_.with(|w| *w.borrow_mut() = dir);
+        let p = find_place();
+        PLACE.with(|w| *w.borrow_mut() = p);
     }
-    let dir = WHERE_.with(|w| w.borrow().clone());
+    let dir = PLACE.with(|w| w.borrow().dir.clone());
     let typed = query.trim();
-    let mut rows: Vec<Row> = ITEMS
-        .iter()
-        .map(|it| Row {
-            icon: IconSpec::Glyph(it.glyph),
-            title: it.title.into(),
-            sub: if typed.is_empty() || it.title == "Folder for today" { it.sub.into() } else { format!("Named \"{typed}\"") },
-            right: String::new(),
-            removable: false,
-        })
-        .collect();
-    for it in custom() {
-        rows.push(Row {
-            icon: IconSpec::file(&it.file, false),
-            title: it.name.clone(),
-            sub: if typed.is_empty() { format!("A new {}", it.file) } else { format!("Named \"{}\"", with_ext(typed, &it.file)) },
-            right: String::new(),
-            removable: false,
-        });
+    let named = |default: &str| if typed.is_empty() { default.to_string() } else { format!("Named \"{typed}\"") };
+    let mut list: Vec<(What, Row)> = Vec::new();
+    let mut add = |what: What, icon: IconSpec, title: &str, sub: String| list.push((what, Row { icon, title: title.into(), sub, right: String::new(), removable: false }));
+    if is_file_name(typed) {
+        add(What::Typed(typed.into()), IconSpec::file(typed, false), typed, "A new file with this name".into());
     }
+    add(What::Folder, IconSpec::Glyph(icons::FOLDER), "Folder", named("A new empty folder"));
+    add(What::Empty("New text document", "txt"), IconSpec::Glyph(icons::TEXT), "Text document", named("An empty .txt file"));
+    add(What::Empty("New note", "md"), IconSpec::Glyph(icons::NOTE), "Markdown file", named("An empty .md file"));
+    add(What::Today, IconSpec::Glyph(icons::FOLDER), "Folder for today", "Named with today's date".into());
+    for it in crate::app::with(|a| a.cfg.create_items.clone()).unwrap_or_default() {
+        let sub = if typed.is_empty() { format!("A new {}", it.file) } else { format!("Named \"{}\"", with_ext(typed, &it.file)) };
+        let (icon, name) = (IconSpec::file(&it.file, false), it.name.clone());
+        add(What::Custom(it), icon, &name, sub);
+    }
+    let (whats, rows) = list.into_iter().unzip();
+    ROWS.with(|r| *r.borrow_mut() = whats);
     Content {
         title: "Create".into(),
-        input: Some("Name it, or leave empty".into()),
+        input: Some("Name it, for example report or main.py".into()),
         rows,
-        footer: format!("Goes in {}. Enter creates it.", shown(&dir)),
+        footer: format!("Goes in {}. Enter creates it there.", shown(&dir)),
         ..Default::default()
     }
 }
 
 /// A name that does not exist yet: "name", then "name (2)" and so on.
-fn free(dir: &Path, stem: &str, ext: Option<&str>) -> PathBuf {
+pub fn free(dir: &Path, stem: &str, ext: Option<&str>) -> PathBuf {
     let full = |n: &str| match ext {
         Some(e) => dir.join(format!("{n}.{e}")),
         None => dir.join(n),
@@ -165,35 +122,6 @@ fn today() -> String {
     format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
 }
 
-/// Makes the item for row `idx`. Returns the new path, or a sentence for the user.
-pub fn make(idx: usize, typed: &str) -> Result<PathBuf, String> {
-    let dir = WHERE_.with(|w| w.borrow().clone());
-    if !dir.is_dir() {
-        return Err("That folder is gone.".into());
-    }
-    let name = clean(typed);
-    if idx >= ITEMS.len() {
-        return make_custom(&dir, &custom().get(idx - ITEMS.len()).ok_or("Nothing to create.")?.clone(), &name);
-    }
-    let item = &ITEMS[idx];
-    let path = match item.file {
-        None if item.title == "Folder for today" => free(&dir, &if name.is_empty() { today() } else { format!("{} {}", today(), name) }, None),
-        None => free(&dir, if name.is_empty() { "New folder" } else { &name }, None),
-        Some((default, ext)) => free(&dir, if name.is_empty() { default } else { &name }, Some(ext)),
-    };
-    let made = match item.file {
-        None => std::fs::create_dir(&path),
-        Some(_) => std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ()),
-    };
-    made.map_err(|e| format!("Could not create it: {e}"))?;
-    crate::trace!("create {}", path.display());
-    Ok(path)
-}
-
-fn custom() -> Vec<nonet_core::CreateItem> {
-    crate::app::with(|a| a.cfg.create_items.clone()).unwrap_or_default()
-}
-
 /// "report" plus the extension of "x.docx" gives "report.docx". A name that has an extension is kept.
 fn with_ext(name: &str, default_file: &str) -> String {
     if Path::new(name).extension().is_some() {
@@ -205,29 +133,75 @@ fn with_ext(name: &str, default_file: &str) -> String {
     }
 }
 
-fn make_custom(dir: &Path, item: &nonet_core::CreateItem, typed: &str) -> Result<PathBuf, String> {
-    let file = if typed.is_empty() { item.file.trim().to_string() } else { with_ext(typed, &item.file) };
-    let p = Path::new(&file);
-    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| file.clone());
+fn free_file(dir: &Path, file: &str) -> PathBuf {
+    let p = Path::new(file);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());
     let ext = p.extension().map(|e| e.to_string_lossy().into_owned());
-    let path = free(dir, &stem, ext.as_deref());
-    let template = item.template.trim();
-    if template.is_empty() {
-        std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ())
-    } else {
-        std::fs::copy(template, &path).map(|_| ())
+    free(dir, &stem, ext.as_deref())
+}
+
+/// What a file with this name starts with when it matches a ready-made template.
+fn starter(file: &str) -> Vec<u8> {
+    let ext = |f: &str| Path::new(f).extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    templates::TEMPLATES.iter().find(|t| ext(t.file) == ext(file)).map(|t| templates::contents(t.id)).unwrap_or_default()
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
+}
+
+/// Makes the item for row `idx`. Returns the new path, or a sentence for the user.
+pub fn make(idx: usize, typed: &str) -> Result<PathBuf, String> {
+    let dir = PLACE.with(|w| w.borrow().dir.clone());
+    if !dir.is_dir() {
+        return Err("That folder is gone.".into());
     }
-    .map_err(|e| format!("Could not create it: {e}"))?;
+    let what = ROWS.with(|r| r.borrow().get(idx).cloned()).ok_or("Nothing to create.")?;
+    let name = clean(typed);
+    let or = |default: &str| if name.is_empty() { default.to_string() } else { name.clone() };
+    let (path, made) = match what {
+        What::Folder => {
+            let p = free(&dir, &or("New folder"), None);
+            (p.clone(), std::fs::create_dir(p))
+        }
+        What::Today => {
+            let p = free(&dir, format!("{} {}", today(), name).trim(), None);
+            (p.clone(), std::fs::create_dir(p))
+        }
+        What::Empty(default, ext) => {
+            let p = free(&dir, &or(default), Some(ext));
+            (p.clone(), write_new(&p, b""))
+        }
+        What::Typed(file) => {
+            let p = free_file(&dir, &file);
+            (p.clone(), write_new(&p, &starter(&file)))
+        }
+        What::Custom(it) => {
+            let p = free_file(&dir, &if name.is_empty() { it.file.trim().to_string() } else { with_ext(&name, &it.file) });
+            let from = it.template.trim();
+            let made = match from.strip_prefix(templates::PREFIX) {
+                Some(id) => write_new(&p, &templates::contents(id)),
+                None if from.is_empty() => write_new(&p, b""),
+                None => std::fs::copy(from, &p).map(|_| ()),
+            };
+            (p, made)
+        }
+    };
+    made.map_err(|e| format!("Could not create it: {e}"))?;
     crate::trace!("create {}", path.display());
     Ok(path)
 }
 
-/// Opens Explorer with the new item selected, so F2 renames it.
-pub fn reveal(path: &Path) {
+/// Points out the new item in the window you are in. With no name typed, it is ready to rename.
+pub fn reveal(path: PathBuf, unnamed: bool) {
     if std::env::var_os("NONET_CREATE_DIR").is_some() {
         return;
     }
-    crate::launch::open("explorer.exe", &format!("/select,\"{}\"", path.display()));
+    match PLACE.with(|p| p.borrow().window) {
+        0 => crate::notice("Created on the Desktop", &shown(&path)),
+        h => explorer::show_new(HWND(h as *mut _), path, unnamed),
+    }
 }
 
 #[cfg(test)]
@@ -235,17 +209,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_become_paths() {
-        assert_eq!(path_from_url("file:///C:/My%20Docs/a"), Some(PathBuf::from("C:\\My Docs\\a")));
-        assert_eq!(path_from_url("file://srv/share/x"), Some(PathBuf::from("\\\\srv\\share\\x")));
-        assert_eq!(path_from_url("::{20D04FE0}"), None);
-    }
-
-    #[test]
     fn custom_names_get_the_extension() {
         assert_eq!(with_ext("report", "main.py"), "report.py");
         assert_eq!(with_ext("a.txt", "main.py"), "a.txt");
         assert_eq!(with_ext("x", "Makefile"), "x");
+    }
+
+    #[test]
+    fn typed_file_names_are_recognised() {
+        assert!(is_file_name("main.py") && is_file_name("My report.docx"));
+        assert!(!is_file_name("v1.2") && !is_file_name("notes") && !is_file_name("a/b.txt") && !is_file_name(".txt"));
+        assert!(starter("x.PY").starts_with(b"def main"));
+        assert!(starter("x.zzz").is_empty());
     }
 
     #[test]

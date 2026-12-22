@@ -246,7 +246,7 @@ pub fn content(cfg: &Config) -> Content {
             meta: format!("{} of {}", rows.len(), cfg.clipboard.max_items.clamp(5, 100)),
             rows,
             empty: ("Nothing copied yet".into(), "Copy something and it will show up here. History stays in memory and is cleared when Nonet exits.".into()),
-            footer: "Click or press Enter to paste into the window you were using.".into(),
+            footer: "Click or press Enter to paste. Ctrl+click picks several.".into(),
             ..Default::default()
         }
     })
@@ -278,51 +278,198 @@ fn put(format: u32, bytes: &[u8]) -> bool {
     }
 }
 
-/// Puts the item back on the clipboard and presses Ctrl+V in the window that was in front.
-pub fn paste(idx: usize, prev: HWND) {
-    let Some(data) = HISTORY.with(|h| h.borrow().get(idx).map(|i| i.data.clone())) else { return };
-    crate::trace!("clipboard paste {}", idx);
-    let Some(hwnd) = crate::app::with(|a| a.hwnd) else { return };
-    if !open_clipboard(hwnd) {
-        return;
+fn text_bytes(t: &str) -> Vec<u8> {
+    t.encode_utf16().chain(Some(0)).flat_map(|u| u.to_le_bytes()).collect()
+}
+
+/// DROPFILES header (20 bytes, wide characters), then the paths, double null terminated.
+fn drop_bytes(files: &[String]) -> Vec<u8> {
+    let mut b = vec![0u8; 20];
+    b[0] = 20;
+    b[16] = 1;
+    for f in files {
+        b.extend(f.encode_utf16().flat_map(|u| u.to_le_bytes()));
+        b.extend([0, 0]);
     }
-    unsafe {
-        let _ = EmptyClipboard();
-    }
-    let ok = match &data {
-        Data::Text(t) => {
-            let mut b: Vec<u8> = t.encode_utf16().chain(Some(0)).flat_map(|u| u.to_le_bytes()).collect();
-            b.shrink_to_fit();
-            put(CF_UNICODETEXT, &b)
-        }
+    b.extend([0, 0]);
+    b
+}
+
+fn write(data: &Data) -> bool {
+    match data {
+        Data::Text(t) => put(CF_UNICODETEXT, &text_bytes(t)),
         Data::Files(files) => {
-            // DROPFILES header (20 bytes, wide characters) then the paths, double null terminated.
-            let mut b = vec![0u8; 20];
-            b[0] = 20;
-            b[16] = 1;
-            for f in files {
-                b.extend(f.encode_utf16().flat_map(|u| u.to_le_bytes()));
-                b.extend([0, 0]);
-            }
-            b.extend([0, 0]);
-            put(CF_HDROP, &b)
+            // Without the effect, some folder windows ignore the paste.
+            put(format("Preferred DropEffect"), &5u32.to_le_bytes());
+            put(CF_HDROP, &drop_bytes(files))
         }
         Data::Image { png, .. } => {
             let a = put(format("PNG"), png);
             let b = png_to_dib(png).map(|d| put(CF_DIB, &d)).unwrap_or(false);
             a || b
         }
-    };
-    unsafe {
-        let _ = CloseClipboard();
-        OWN_SEQ.store(GetClipboardSequenceNumber(), Relaxed);
-    }
-    if ok {
-        send_paste(prev);
     }
 }
 
-fn send_paste(prev: HWND) {
+/// Replaces the clipboard with whatever `f` writes. Returns the sequence number after it.
+fn replace(f: impl FnOnce() -> bool) -> Option<u32> {
+    let hwnd = crate::app::with(|a| a.hwnd)?;
+    if !open_clipboard(hwnd) {
+        return None;
+    }
+    unsafe {
+        let _ = EmptyClipboard();
+        let ok = f();
+        let _ = CloseClipboard();
+        ok.then(|| GetClipboardSequenceNumber())
+    }
+}
+
+fn put_back(data: &Data) -> bool {
+    match replace(|| write(data)) {
+        Some(seq) => {
+            OWN_SEQ.store(seq, Relaxed);
+            true
+        }
+        None => false,
+    }
+}
+
+fn picked(rows: &[usize]) -> Vec<Data> {
+    HISTORY.with(|h| {
+        let h = h.borrow();
+        rows.iter().filter_map(|&i| h.get(i)).map(|i| i.data.clone()).collect()
+    })
+}
+
+/// Files become one list and texts one text, each in the order they were picked.
+fn merge(items: Vec<Data>) -> Vec<Data> {
+    let (mut files, mut texts, mut rest) = (Vec::<String>::new(), Vec::<String>::new(), Vec::new());
+    for d in items {
+        match d {
+            Data::Files(f) => files.extend(f.into_iter().filter(|x| !files.contains(x)).collect::<Vec<_>>()),
+            Data::Text(t) => texts.push(t),
+            d => rest.push(d),
+        }
+    }
+    let mut out = Vec::new();
+    if !files.is_empty() {
+        out.push(Data::Files(files));
+    }
+    if !texts.is_empty() {
+        out.push(Data::Text(texts.join("\r\n")));
+    }
+    out.extend(rest);
+    out
+}
+
+/// The files of a history row, for dragging them out.
+pub fn files_of(idx: usize) -> Vec<String> {
+    match picked(&[idx]).pop() {
+        Some(Data::Files(f)) => f,
+        _ => Vec::new(),
+    }
+}
+
+pub fn remove(rows: &[usize]) {
+    HISTORY.with(|h| {
+        let mut i = 0;
+        h.borrow_mut().retain(|_| {
+            i += 1;
+            !rows.contains(&(i - 1))
+        });
+    });
+}
+
+/// Puts rows on the clipboard without pasting them.
+pub fn copy(rows: &[usize]) -> bool {
+    merge(picked(rows)).first().map(put_back).unwrap_or(false)
+}
+
+/// Copies files the way Explorer does, so they can be pasted anywhere and show up in the history.
+pub fn copy_files(files: &[String]) -> bool {
+    !files.is_empty() && replace(|| write(&Data::Files(files.to_vec()))).is_some()
+}
+
+thread_local! {
+    /// Items of a mixed paste that still have to go out, one at a time.
+    static QUEUE: RefCell<(isize, VecDeque<Data>)> = const { RefCell::new((0, VecDeque::new())) };
+}
+
+/// Pastes history rows into the window that was in use. A folder window gets real files.
+pub fn paste(rows: &[usize]) {
+    let items = merge(picked(rows));
+    let Some(first) = items.first() else { return };
+    let prev = crate::wheel::previous_window();
+    crate::trace!("clipboard paste {} into {}", rows[0], crate::explorer::class_of(prev));
+    let folder = match first {
+        // Text only turns into a file when the folder itself has the focus.
+        Data::Text(_) if items.len() == 1 => Some(prev).filter(|h| crate::explorer::is_folder_window(*h) && !crate::explorer::typing_in(*h)),
+        _ => crate::wheel::paste_folder(),
+    };
+    if let Some(hwnd) = folder {
+        // Leave the items on the clipboard as well, for a second paste by hand.
+        put_back(first);
+        let (mut files, mut made) = (Vec::new(), Vec::new());
+        for d in items {
+            match d {
+                Data::Files(f) => files = f,
+                Data::Text(t) => made.push(("Copied text", "txt", t.into_bytes())),
+                Data::Image { png, .. } => made.push(("Copied image", "png", png)),
+            }
+        }
+        crate::explorer::paste_into(hwnd, files, made);
+        return;
+    }
+    QUEUE.with(|q| *q.borrow_mut() = (prev.0 as isize, items.into()));
+    paste_next();
+}
+
+/// Sends the next waiting item. The window needs a moment to read one before the next replaces it.
+pub fn paste_next() {
+    let (prev, data, more) = QUEUE.with(|q| {
+        let mut q = q.borrow_mut();
+        let d = q.1.pop_front();
+        (HWND(q.0 as *mut _), d, !q.1.is_empty())
+    });
+    if data.is_some_and(|d| put_back(&d)) {
+        send_paste(prev);
+    }
+    if more {
+        crate::start_timer(crate::msg::TIMER_PASTE_NEXT, 400);
+    }
+}
+
+/// Sequence number of a copied password, so only that gets cleared.
+static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
+pub const SECRET_SECONDS: u32 = 30;
+
+/// Copies a password. It stays out of every clipboard history and is cleared after a while.
+pub fn copy_secret(secret: &str) -> bool {
+    let seq = replace(|| {
+        put(format("ExcludeClipboardContentFromMonitorProcessing"), &[0; 4]);
+        put(format("CanIncludeInClipboardHistory"), &[0; 4]);
+        put(format("CanUploadToCloudClipboard"), &[0; 4]);
+        put(CF_UNICODETEXT, &text_bytes(secret))
+    });
+    let Some(seq) = seq else { return false };
+    OWN_SEQ.store(seq, Relaxed);
+    SECRET_SEQ.store(seq, Relaxed);
+    crate::start_timer(crate::msg::TIMER_SECRET, SECRET_SECONDS * 1000);
+    true
+}
+
+pub fn clear_secret() {
+    let seq = SECRET_SEQ.swap(0, Relaxed);
+    if seq != 0 && seq == unsafe { GetClipboardSequenceNumber() } {
+        if let Some(seq) = replace(|| true) {
+            OWN_SEQ.store(seq, Relaxed);
+        }
+        crate::trace!("secret cleared");
+    }
+}
+
+pub fn send_paste(prev: HWND) {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
     unsafe {
@@ -429,5 +576,19 @@ fn png_to_dib(png: &[u8]) -> Option<Vec<u8>> {
             out.extend_from_slice(&px[y * stride..(y + 1) * stride]);
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn several_items_are_merged_by_kind() {
+        let f = |v: &[&str]| Data::Files(v.iter().map(|s| s.to_string()).collect());
+        let got = merge(vec![Data::Text("b".into()), f(&["x", "y"]), Data::Text("a".into()), f(&["y", "z"])]);
+        assert_eq!(got.len(), 2);
+        assert!(matches!(&got[0], Data::Files(v) if v.join("") == "xyz"));
+        assert!(matches!(&got[1], Data::Text(t) if t == "b\r\na"));
     }
 }

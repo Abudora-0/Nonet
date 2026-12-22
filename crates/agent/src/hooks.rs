@@ -10,12 +10,11 @@ use crate::util;
 use crate::wheel;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicIsize};
-use windows::core::PWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, SendInput, ToUnicodeEx, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_KEYUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEINPUT, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LMENU, VK_LWIN,
-    VK_MENU, VK_NUMLOCK, VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
+    VK_MBUTTON, VK_MENU, VK_NUMLOCK, VK_RETURN, VK_RMENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, KillTimer, PostMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
@@ -113,6 +112,9 @@ fn on_key(msg: u32, k: &KBDLLHOOKSTRUCT) -> bool {
         return false;
     }
 
+    if panel::DRAGGING.load(Relaxed) {
+        return false;
+    }
     // Keys with the wheel open: Esc closes, numpad digits type a code, Enter runs it.
     if wheel::ACTIVE.load(Relaxed) {
         if down {
@@ -227,7 +229,12 @@ fn panel_key(vk: u32, down: bool, k: &KBDLLHOOKSTRUCT) -> Option<bool> {
         return Some(true);
     }
     if !panel::TEXT.load(Relaxed) {
-        return None;
+        // Space picks a row, Ctrl+A picks all and Ctrl+C copies, where rows can be picked.
+        let picks = panel::PASS.load(Relaxed) && (vk == 0x20 || (ctrl != 0 && matches!(vk, 0x41 | 0x43)));
+        if picks && down {
+            post(WM_PANEL_KEY, vk as usize, ctrl);
+        }
+        return picks.then_some(true);
     }
     if vk == VK_RETURN.0 as u32 || vk == VK_BACK || (vk == 0x56 && ctrl != 0) {
         if down {
@@ -263,6 +270,9 @@ fn on_mouse(msg: u32, m: &MSLLHOOKSTRUCT) -> bool {
     if m.dwExtraInfo == TAG {
         return false;
     }
+    if panel::DRAGGING.load(Relaxed) {
+        return false;
+    }
     let active = wheel::ACTIVE.load(Relaxed);
     if active && panel::contains(m.pt.x, m.pt.y) {
         let packed = ((m.pt.x & 0xFFFF) | (m.pt.y << 16)) as isize;
@@ -294,6 +304,10 @@ fn on_mouse(msg: u32, m: &MSLLHOOKSTRUCT) -> bool {
                 }
             }
             false
+        }
+        WM_MOUSEWHEEL if active && wheel::inside_disc(m.pt.x, m.pt.y) => {
+            post(WM_WHEEL_PAGE, ((m.mouseData >> 16) as u16 as i16 as i32 <= 0) as usize, 0);
+            true
         }
         WM_MBUTTONDOWN | WM_MBUTTONUP => on_middle(msg == WM_MBUTTONDOWN, m.flags & 1 != 0),
         WM_LBUTTONDOWN | WM_RBUTTONDOWN if active => {
@@ -339,7 +353,14 @@ fn on_middle(down: bool, injected: bool) -> bool {
         Some((out, a.hwnd, a.cfg.wheel.middle_hold_ms))
     });
     match r.flatten() {
-        Some((out, hwnd, hold)) => {
+        Some((mut out, hwnd, hold)) => {
+            // On a stalled PC Windows can give up waiting for the hook and deliver the press anyway.
+            // Its release must then go through too, or the button stays down for every program.
+            let stuck = !down && out.swallow && key_down(VK_MBUTTON);
+            if stuck {
+                out.swallow = false;
+                out.acts.retain(|a| *a != trigger::Act::ReplayClick);
+            }
             exec_mouse(hwnd, hold, out.acts);
             out.swallow
         }
@@ -357,7 +378,11 @@ pub fn exec_mouse(hwnd: HWND, hold_ms: u32, acts: Vec<trigger::Act>) {
                 trigger::Act::StopTimer => {
                     let _ = KillTimer(Some(hwnd), TIMER_MIDDLE_HOLD);
                 }
-                trigger::Act::ReplayClick => send_middle_click(),
+                // Our own hook sees this click too. Sent from this thread, the hook could not
+                // answer in time and Windows would drop the press.
+                trigger::Act::ReplayClick => {
+                    std::thread::spawn(send_middle_click);
+                }
                 trigger::Act::OpenWheel => {
                     let _ = PostMessageW(Some(hwnd), WM_WHEEL_OPEN, WPARAM(0), LPARAM(0));
                 }
@@ -462,6 +487,3 @@ pub fn send_keys(keys: &[(u32, bool)]) {
 pub fn digit_code_from_msg(len: usize, packed: isize) -> String {
     format!("{:0>width$}", packed, width = len)
 }
-
-#[allow(dead_code)]
-fn _unused(_: PWSTR) {}

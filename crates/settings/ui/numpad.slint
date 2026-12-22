@@ -1,6 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon, Keycap, Tile, NSwitch, PrimaryButton, QuietButton, LinkButton, IconButton, Field, Card } from "widgets.slint";
-import { ScrollView } from "std-widgets.slint";
+import { Icon, Keycap, Tile, NSwitch, PrimaryButton, QuietButton, LinkButton, IconButton, Field, Card, NScroll } from "widgets.slint";
 import { Settings, Segmented, Stepper } from "pages.slint";
 
 export struct RowData {
@@ -250,7 +249,7 @@ export component NumpadPage inherits Rectangle {
                     text <=> root.filter;
                     edited(t) => { root.filter-changed(t); }
                 }
-                ScrollView {
+                NScroll {
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 4px;

@@ -5,9 +5,10 @@ use crate::icons;
 use crate::panel::{Content, IconSpec, Row};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Media::Audio::{
     waveInAddBuffer, waveInClose, waveInOpen, waveInPrepareHeader, waveInReset, waveInStart, waveInStop, waveInUnprepareHeader, CALLBACK_EVENT,
@@ -17,18 +18,26 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 const RATE: u32 = 16_000;
-const BUFFERS: usize = 4;
-const BUFFER_BYTES: usize = 8_000;
+/// 50 ms each, so the level meter follows the voice.
+const BUFFERS: usize = 12;
+const BUFFER_BYTES: usize = 1_600;
+const BYTES_PER_SECOND: u64 = RATE as u64 * 2;
+/// The file header is brought up to date this often, so a crash loses little.
+const HEADER_EVERY: u64 = BYTES_PER_SECOND * 5;
 /// A memo stops by itself after this long.
 const MAX_SECONDS: u64 = 3600;
 const SHOWN: usize = 15;
 const WHDR_DONE: u32 = 1;
 
 static STOP: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+/// Loudness of the latest buffers, 0 to 1, oldest first.
+static LEVELS: Mutex<VecDeque<f32>> = Mutex::new(VecDeque::new());
+const LEVELS_KEPT: usize = 32;
 static STATE: Mutex<Option<Recording>> = Mutex::new(None);
 
 struct Recording {
-    started: Instant,
     path: PathBuf,
     worker: std::thread::JoinHandle<()>,
 }
@@ -37,9 +46,32 @@ pub fn folder() -> PathBuf {
     crate::app::with(|a| a.cfg.memo_folder()).unwrap_or_else(|| nonet_core::paths::data_dir().join("recordings"))
 }
 
-/// Seconds since the memo started.
-pub fn elapsed() -> Option<u64> {
-    STATE.lock().ok()?.as_ref().map(|r| r.started.elapsed().as_secs())
+/// Length of the memo so far. Pauses do not count.
+pub fn elapsed_ms() -> Option<u64> {
+    is_recording().then(|| WRITTEN.load(SeqCst) * 1000 / BYTES_PER_SECOND)
+}
+
+pub fn paused() -> bool {
+    PAUSED.load(SeqCst)
+}
+
+pub fn set_paused(on: bool) {
+    PAUSED.store(on, SeqCst);
+    if let Ok(mut l) = LEVELS.lock() {
+        l.clear();
+    }
+    crate::trace!("voice paused {on}");
+}
+
+pub fn levels() -> Vec<f32> {
+    LEVELS.lock().map(|l| l.iter().copied().collect()).unwrap_or_default()
+}
+
+/// Loudness of 16 bit samples on a curve that shows quiet speech too.
+fn level(pcm: &[u8]) -> f32 {
+    let n = (pcm.len() / 2).max(1) as f32;
+    let sum: f32 = pcm.chunks_exact(2).map(|b| (i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).powi(2)).sum();
+    ((sum / n).sqrt() * 4.0).sqrt().min(1.0)
 }
 
 /// True when the recorder stopped by itself, at the time limit or on a device error.
@@ -121,18 +153,30 @@ fn record(path: &Path, opened: &std::sync::mpsc::Sender<Result<(), String>>) {
         waveInStart(dev);
         let _ = opened.send(Ok(()));
 
-        let started = Instant::now();
         let mut written: u64 = 0;
+        let mut failed = false;
         let mut drain = |hdrs: &mut Vec<Box<WAVEHDR>>, requeue: bool| {
             for h in hdrs.iter_mut() {
                 if h.dwFlags & WHDR_DONE == 0 {
                     continue;
                 }
                 let n = h.dwBytesRecorded as usize;
-                if n > 0 {
+                if n > 0 && !PAUSED.load(SeqCst) {
                     let bytes = std::slice::from_raw_parts(h.lpData.0 as *const u8, n);
-                    if file.write_all(bytes).is_ok() {
-                        written += n as u64;
+                    if file.write_all(bytes).is_err() {
+                        failed = true;
+                        continue;
+                    }
+                    written += n as u64;
+                    WRITTEN.store(written, SeqCst);
+                    if written % HEADER_EVERY < n as u64 {
+                        let _ = file.seek(SeekFrom::Start(0)).and_then(|_| file.write_all(&wav_header(written as u32))).and_then(|_| file.seek(SeekFrom::End(0)));
+                    }
+                    if let Ok(mut l) = LEVELS.lock() {
+                        l.push_back(level(bytes));
+                        while l.len() > LEVELS_KEPT {
+                            l.pop_front();
+                        }
                     }
                 }
                 if requeue {
@@ -142,10 +186,14 @@ fn record(path: &Path, opened: &std::sync::mpsc::Sender<Result<(), String>>) {
                     h.dwFlags &= !WHDR_DONE;
                 }
             }
+            !failed && written < MAX_SECONDS * BYTES_PER_SECOND
         };
-        while !STOP.load(SeqCst) && started.elapsed().as_secs() < MAX_SECONDS {
+        while !STOP.load(SeqCst) {
             WaitForSingleObject(event, 200);
-            drain(&mut hdrs, true);
+            // A full disk or the time limit ends the memo and keeps what is there.
+            if !drain(&mut hdrs, true) {
+                break;
+            }
         }
         waveInStop(dev);
         waveInReset(dev);
@@ -168,6 +216,8 @@ pub fn start() -> Result<PathBuf, String> {
         return Err("Already recording.".into());
     }
     STOP.store(false, SeqCst);
+    WRITTEN.store(0, SeqCst);
+    set_paused(false);
     let path = new_path();
     let (tx, rx) = std::sync::mpsc::channel();
     let p = path.clone();
@@ -175,7 +225,7 @@ pub fn start() -> Result<PathBuf, String> {
     match rx.recv_timeout(std::time::Duration::from_secs(3)) {
         Ok(Ok(())) => {
             crate::trace!("voice start {}", path.display());
-            *state = Some(Recording { started: Instant::now(), path: path.clone(), worker });
+            *state = Some(Recording { path: path.clone(), worker });
             Ok(path)
         }
         Ok(Err(e)) => {
@@ -195,6 +245,14 @@ pub fn stop() -> Option<PathBuf> {
     STOP.store(true, SeqCst);
     let _ = rec.worker.join();
     Some(rec.path)
+}
+
+/// Stops the memo and deletes its file.
+pub fn discard() {
+    if let Some(p) = stop() {
+        let _ = std::fs::remove_file(p);
+        crate::trace!("voice discarded");
+    }
 }
 
 struct Memo {
@@ -222,7 +280,7 @@ fn memos() -> Vec<Memo> {
 }
 
 pub fn content() -> Content {
-    let recording = STATE.lock().ok().and_then(|s| s.as_ref().map(|r| r.started.elapsed().as_secs()));
+    let recording = elapsed_ms().map(|ms| ms / 1000);
     let mut rows = vec![match recording {
         Some(secs) => Row {
             icon: IconSpec::Glyph(icons::STOP),
@@ -289,6 +347,13 @@ mod tests {
         assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 32_036);
         assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 32_000);
         assert_eq!(seconds(44 + 32_000 * 3), "0:03");
+    }
+
+    #[test]
+    fn louder_sound_gives_a_higher_level() {
+        let tone = |a: i16| a.to_le_bytes().repeat(100);
+        assert_eq!(level(&tone(0)), 0.0);
+        assert!(level(&tone(300)) > 0.1 && level(&tone(300)) < level(&tone(5000)) && level(&tone(32000)) <= 1.0);
     }
 
     #[test]

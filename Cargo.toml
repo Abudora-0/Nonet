@@ -3,13 +3,21 @@ resolver = "2"
 members = ["crates/core", "crates/agent", "crates/settings", "crates/setup"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+
+# Quick builds while working: same code as release, without the slow link step.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+panic = "unwind"
 
 [profile.release]
 opt-level = "z"

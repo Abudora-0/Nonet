@@ -2,9 +2,9 @@ import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 import { NumpadPage, RowData } from "numpad.slint";
 import { AppPicker } from "picker.slint";
-import { GeneralPage, WheelPage, FeaturesPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, Settings, PinRow, AppRow, FeatureRow } from "pages.slint";
+import { GeneralPage, WheelPage, FeaturesPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, CreatePage, IconsPage, PasswordsPage, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow } from "pages.slint";
 export { RowData }
-export { Theme, Settings, PinRow, AppRow, FeatureRow }
+export { Theme, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -50,6 +50,7 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     in-out property <int> page: 2;
+    changed page => { Settings.page-opened(self.page); }
 
     // Numpad page
     in property <[RowData]> rows;
@@ -103,6 +104,9 @@ export component AppWindow inherits Window {
                 NavItem { label: "Clipboard"; d: "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3h6v4H9z"; active: root.page == 3; clicked => { root.page = 3; } }
                 NavItem { label: "Search"; d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4"; active: root.page == 4; clicked => { root.page = 4; } }
                 NavItem { label: "Shelf"; d: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"; active: root.page == 5; clicked => { root.page = 5; } }
+                NavItem { label: "Create"; d: "M6 3h8l4 4v14H6zM12 10v7M8.5 13.5h7"; active: root.page == 8; clicked => { root.page = 8; } }
+                NavItem { label: "Icons"; d: "M4 5h13v5H4zM17 7h3v6h-8v3M10 16h4v5h-4z"; active: root.page == 9; clicked => { root.page = 9; } }
+                NavItem { label: "Passwords"; d: "M4 15a4 4 0 1 0 8 0a4 4 0 1 0-8 0ZM11 12l9-9M16 7l3 3"; active: root.page == 10; clicked => { root.page = 10; } }
                 NavItem { label: "Appearance"; d: "M12 3a9 9 0 1 0 0 18ZM12 3v18"; active: root.page == 6; clicked => { root.page = 6; } }
                 Rectangle { vertical-stretch: 1; }
             }
@@ -157,6 +161,9 @@ export component AppWindow inherits Window {
                 if root.page == 5: ShelfPage { }
                 if root.page == 6: AppearancePage { }
                 if root.page == 7: FeaturesPage { }
+                if root.page == 8: CreatePage { }
+                if root.page == 9: IconsPage { }
+                if root.page == 10: PasswordsPage { }
                 }
             }
         }

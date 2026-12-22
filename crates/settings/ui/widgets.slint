@@ -209,6 +209,8 @@ export component Field inherits Rectangle {
     // Shown instead of the text when the field is read-only, for example a shortened path.
     in property <string> display;
     in property <bool> underline: true;
+    // Dots instead of letters, for passwords.
+    in property <bool> secret: false;
     callback edited(string);
     callback accepted;
     height: 34px;
@@ -248,6 +250,7 @@ export component Field inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
                 single-line: true;
+                input-type: root.secret ? InputType.password : InputType.text;
                 visible: !root.read-only;
                 width: parent.width;
                 height: parent.height;
@@ -323,5 +326,40 @@ export component SettingRow inherits Rectangle {
             alignment: center;
             @children
         }
+    }
+}
+
+// A scrolling area. The thin bar only appears while scrolling or with the pointer at the edge.
+export component NScroll inherits Rectangle {
+    property <bool> moving: false;
+    clip: true;
+    flick := Flickable {
+        x: 0px;
+        width: parent.width - 10px;
+        height: parent.height;
+        changed content-y => { root.moving = true; }
+        @children
+    }
+    Timer {
+        interval: 900ms;
+        running: root.moving;
+        triggered => { root.moving = false; }
+    }
+    edge := TouchArea {
+        x: root.width - 10px;
+        width: 10px;
+        height: root.height;
+        enabled: flick.content-height > root.height;
+    }
+    Rectangle {
+        visible: flick.content-height > root.height;
+        opacity: root.moving || edge.has-hover ? 1 : 0;
+        animate opacity { duration: 200ms; }
+        x: root.width - 5px;
+        width: 3px;
+        border-radius: 1.5px;
+        background: Theme.secondary.with-alpha(0.4);
+        height: max(28px, root.height * root.height / max(flick.content-height, 1px));
+        y: (root.height - self.height) * (-flick.content-y) / max(flick.content-height - root.height, 1px);
     }
 }

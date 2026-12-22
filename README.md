@@ -43,24 +43,30 @@ Hold the middle mouse button for 200 ms and the wheel opens. Move toward a slice
 
 If you have no middle button, press Alt + ` to open the same wheel and click a slice. The hotkey can be changed in settings. On a precision touchpad, a three-finger tap opens the wheel too. Windows runs its own action on that tap (Search by default), so set Three-finger tap to Nothing under Touchpad, Advanced gestures.
 
-The wheel holds eight slices, clockwise from the top. Which features sit on it, and in what order, is your choice on the Features page of the settings. Twelve are available:
+A page of the wheel holds eight slices, clockwise from the top, and there are two pages. Scroll over the wheel or click its centre to turn the page. Which features sit on it, and in what order, is your choice on the Features page of the settings. Sixteen are available:
 
 | Feature | What it does |
 | --- | --- |
 | Search | Searches files and lists recent files before you type. Enter opens a result, Ctrl+Enter shows it in its folder, or goes inside it when it is a folder. |
 | Switch | Lists open windows and brings the one you pick to the front. |
-| Clipboard | Keeps the last 25 copies (text, images and files) in memory. Clicking one pastes it into the window you came from. |
+| Clipboard | Keeps the last 25 copies (text, images and files) in memory. Clicking one pastes it into the window you came from. In a File Explorer window that means real files: copied files are copied there, and a copied picture becomes a PNG. Pick several to paste them in one go. |
 | Screenshot | Starts Windows screen clipping. |
 | Apps | Opens the apps you pinned. The picker lists every installed app, so you never hunt for an exe. |
 | Media | Play, pause, next, previous, volume and microphone mute. |
-| Shelf | A temporary holding spot for files. You can open the wheel in the middle of a drag and drop onto it. |
+| Shelf | A temporary holding spot for files. You can open the wheel in the middle of a drag and drop onto it, then drag one or several files out later. |
 | Quick note | Appends one line with a time stamp to a text file. |
-| Downloads | The 30 latest files downloaded in the last 30 days, wherever they were saved. Nonet looks in your user folders and the top levels of your drives for files that carry Windows' downloaded-from-the-internet mark. Click one to open it, or drag it out into a folder to move it. |
+| Downloads | The 60 latest files that arrived in the last 30 days, of any size and wherever they were saved. Click one to open it, or drag one or several out into any folder. |
 | Folders | Your pinned folders, one click away. |
-| Voice memo | Records the microphone to a WAV file in `%APPDATA%\Nonet\recordings`. While it records, a small card at the top of the screen shows the time and a Stop button, and the panel's first row also stops it. Past memos are listed there, one click plays them. |
-| Create | Makes a new folder, text file or Markdown file in the folder you came from (the Explorer window that had focus, or the Desktop). Type a name first, or leave it empty. The new item is selected so F2 renames it. Add your own files (a Python script, a template) on the Features page and they join the list. |
+| Voice memo | Records the microphone to a WAV file in `%APPDATA%\Nonet\recordings`. A small card shows the time and a live level while it records, with buttons to pause, discard and save. Drag the card anywhere and it remembers the place. Past memos are listed in the panel, one click plays them. |
+| Create | Makes a new folder or file right in the Explorer window you are working in, or on the Desktop, without opening another window. Type a name first, or leave it empty and rename it on the spot. Typing a whole file name such as `main.py` makes exactly that file. The Create page of the settings has ready-made templates (Word, Excel, Python, a web page and more), and any file of yours can be one.
+| Usage | Processor, memory and disk space, and the five programs that use the most memory, updated every second while it is open. |
+| Stats | Screen time today and the apps you used most, the network and its speed, data used, battery, and time since the last start. |
+| Passwords | The few passwords you type all the time. Enter copies one and clears it from the clipboard after 30 seconds, Ctrl+Enter pastes it for you. |
+| Customize | Colors or your own picture for the folders and shortcuts selected in Explorer, with the original one click away. The Icons page of the settings does the same for apps pinned to the taskbar and on the Desktop. |
 
 Typing a numpad code while the wheel is open runs it when you release the button or press Enter, depending on a setting.
+
+In Clipboard, Downloads and Shelf, pick several rows with Ctrl+click, a click on the icon, Shift+click for a range, or Space. Ctrl+A picks all of them and Ctrl+C copies them.
 
 ### Numpad codes
 
@@ -81,7 +87,7 @@ Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders unde
 
 ## Install
 
-Download `Nonet-0.1.3-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+Download `Nonet-0.1.4-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
@@ -113,7 +119,10 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 ## Privacy and limits
 
 - Nonet makes no network calls and needs no admin rights.
-- Recent downloads are found by scanning your user folders and the top levels of your drives for a few seconds in the background when the panel opens, and only while it is open.
+- Recent downloads are found by scanning your user folders and the top levels of your drives for a few seconds in the background when the panel opens, and only while it is open. Outside the Downloads folder, a file counts when it carries Windows' downloaded-from-the-internet mark, or when it is a video, archive, disk image or installer of 20 MB or more.
+- Passwords are encrypted with your Windows account in `%APPDATA%\Nonet\passwords.bin`, are never drawn on screen by the wheel, and stay out of the clipboard histories of Nonet and Windows. Any program you run under your account could still decrypt them, so keep important ones in a full password manager.
+- Screen time is one line per app per day in `%APPDATA%\Nonet\screen-time.toml`, kept for 30 days, and only counted while Stats is on the wheel.
+- Changing the icon of a taskbar pin or shortcut edits that shortcut. Nonet keeps the original icon so it can be put back.
 - A voice memo records only after you start it, and stops when you stop it, quit Nonet, or an hour passes. Windows shows its own microphone indicator while it records.
 - Clipboard history stays in memory and is lost when Nonet exits. Content that password managers mark as private is skipped.
 - The shelf stores references to files, never copies. Settings, notes and the shelf live in `%APPDATA%\Nonet`.
@@ -133,7 +142,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 | `site` | The landing page. |
 | `tools` | End-to-end test scripts, the performance check and the icon generator. |
 
-The Appearance page has eight themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
+The Appearance page has twelve themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
 
 The end-to-end scripts in `tools` drive the real hooks with injected input and need an unlocked desktop, for example `powershell -STA -File tools\test-wheel.ps1`.
 

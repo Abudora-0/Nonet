@@ -32,7 +32,7 @@ function Log() { if (Test-Path $log) { (Get-Content $log) -join ' | ' } else { '
 $all = New-Object System.Collections.ArrayList
 function ClearLog() { if (Test-Path $log) { [void]$script:all.AddRange(@(Get-Content $log)) }; Remove-Item $log -ErrorAction SilentlyContinue }
 $fail = 0
-function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)]"; $script:fail++ } }
+function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)] [real input: $([In]::Real)]"; $script:fail++ } }
 
 $scale = [In]::GetDpiForSystem() / 96.0
 $cx = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2); $cy = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height / 2)
@@ -44,6 +44,10 @@ try {
   # 1. A quick middle click passes through as a normal click.
   Reset; [In]::Mouse($MD); Pump 60; [In]::Mouse($MU); Pump 300
   Check "quick middle click passes through" ((Log) -notmatch 'wheel open' -and [In]::Seen.ToString() -match 'MD' -and [In]::Seen.ToString() -match 'MU')
+
+  $lost = 0
+  for ($i = 0; $i -lt 12; $i++) { [In]::Take() | Out-Null; [In]::Mouse($MD); Pump 50; [In]::Mouse($MU); Pump 200; if ([In]::Seen.ToString() -ne 'MD MU ') { $lost++ } }
+  Check "twelve quick middle clicks all arrive (lost $lost)" ($lost -eq 0)
 
   # 2. Hold middle: wheel opens, middle is swallowed.
   Reset; [In]::Mouse($MD); WaitLog 'wheel open' 2500
@@ -76,9 +80,18 @@ try {
   Reset; [In]::Key(0x12, $true); [In]::Key(0xC0, $true); [In]::Key(0xC0, $false); [In]::Key(0x12, $false); Pump 400
   [In]::Take() | Out-Null
   foreach ($d in 0x67, 0x68) { [In]::Key($d, $true); [In]::Key($d, $false); Pump 80 }
-  [In]::Key(0x0D, $true); [In]::Key(0x0D, $false); Pump 1200
+  [In]::Key(0x0D, $true); [In]::Key(0x0D, $false); for ($i = 0; $i -lt 50 -and -not (Test-Path $hits); $i++) { Pump 100 }; Pump 200
   Check "code 78 runs from the wheel" ((Test-Path $hits) -and ((Get-Content $hits).Trim() -eq 'hit-78'))
   Check "code digits swallowed" ([In]::Seen.ToString() -notmatch 'K67|K68')
+
+  # 9. Windows lets the press through when the agent hangs. The button must not stay down.
+  $f = New-Object Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Text = 'Nonet test window'
+  $f.Location = New-Object Drawing.Point ($cx - 200), ($cy - 150); $f.Size = New-Object Drawing.Size 400, 300; $f.Show(); Pump 200
+  Reset; [In]::PassMiddle = $true; [In]::NtSuspendProcess($agent.Handle) | Out-Null
+  try { [In]::Mouse($MD); Pump 700 } finally { [In]::NtResumeProcess($agent.Handle) | Out-Null }
+  Pump 60; $through = [In]::Held(4); [In]::Mouse($MU); Pump 500
+  Check "a hang leaves no button held down (press got through: $through)" (-not [In]::Held(4))
+  [In]::ReleaseButtons(); [In]::PassMiddle = $false; $f.Close()
 }
-finally { ClearLog; $all | Where-Object { $_ -match 'open|redraw|ready' } | Out-Host; Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue }
+finally { [In]::ReleaseButtons(); ClearLog; $all | Where-Object { $_ -match 'open|redraw|ready' } | Out-Host; Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue }
 if ($fail -gt 0) { "$fail check(s) failed"; exit 1 } else { "all checks passed" }

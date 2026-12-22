@@ -2474,17 +2474,19 @@ dependencies = [
 
 [[package]]
 name = "nonet"
-version = "0.1.2"
+version = "0.1.4"
 dependencies = [
  "embed-resource",
  "nonet-core",
+ "serde",
+ "toml",
  "windows 0.101.0",
  "windows-core 0.101.0",
 ]
 
 [[package]]
 name = "nonet-core"
-version = "0.1.2"
+version = "0.1.4"
 dependencies = [
  "serde",
  "toml",
@@ -2493,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "nonet-settings"
-version = "0.1.2"
+version = "0.1.4"
 dependencies = [
  "embed-resource",
  "nonet-core",
@@ -2506,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "nonet-setup"
-version = "0.1.2"
+version = "0.1.4"
 dependencies = [
  "embed-resource",
  "miniz_oxide 0.8.9",

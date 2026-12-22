@@ -1,16 +1,18 @@
 #![windows_subsystem = "windows"]
 
-use nonet_core::{codes, theme, Config, Kind, Shortcut};
+use nonet_core::{codes, customize, templates, theme, vault, Config, Kind, Shortcut};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use windows::core::w;
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, IsIconic, IsZoomed, PostMessageW, SetForegroundWindow, ShowWindow, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL,
+    BringWindowToTop, FindWindowW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW, GetPropW, RemovePropW,
+    SPI_GETWORKAREA, SW_MAXIMIZE, SW_RESTORE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
 };
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 
 slint::include_modules!();
 
@@ -146,19 +148,70 @@ fn refresh_apps(ui: &AppWindow) {
     g.set_apps(ModelRc::new(VecModel::from(rows)));
 }
 
-/// Shows the settings window full size and in front, whatever state it was left in.
-fn bring_forward() {
+fn settings_window() -> Option<HWND> {
+    unsafe { FindWindowW(None, w!("Nonet settings")).ok().filter(|h| IsWindowVisible(*h).as_bool()) }
+}
+
+/// The part of the main screen that the taskbar leaves free, in pixels.
+fn work_area() -> RECT {
+    let mut r = RECT::default();
     unsafe {
-        let Ok(h) = FindWindowW(None, w!("Nonet settings")) else { return };
+        let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    r
+}
+
+/// A window can carry the maximized flag and still be smaller than the screen, because the
+/// toolkit applies its preferred size late. So this looks at the real size.
+fn fills_screen(h: HWND) -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return true;
+        }
+        let w = mi.rcWork;
+        IsZoomed(h).as_bool() && r.right - r.left >= w.right - w.left && r.bottom - r.top >= w.bottom - w.top
+    }
+}
+
+/// Shows a settings window full size and in front, whatever state it was left in.
+fn bring_forward(h: HWND) {
+    unsafe {
         if IsIconic(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
         }
-        if !IsZoomed(h).as_bool() {
+        if !fills_screen(h) {
+            // Windows ignores a second maximize, so leave that state first.
+            if IsZoomed(h).as_bool() {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
             let _ = ShowWindow(h, SW_MAXIMIZE);
         }
         let _ = BringWindowToTop(h);
         let _ = SetForegroundWindow(h);
     }
+}
+
+/// Watches the first moments of the window and corrects it until it really fills the screen.
+fn settle_window() {
+    let timer = Rc::new(slint::Timer::default());
+    let (t, ticks, good) = (timer.clone(), std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let front = std::cell::Cell::new(false);
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(40), move || {
+        ticks.set(ticks.get() + 1);
+        if let Some(h) = settings_window() {
+            if !front.replace(true) || !fills_screen(h) {
+                bring_forward(h);
+                good.set(0);
+            } else {
+                good.set(good.get() + 1);
+            }
+        }
+        if good.get() >= 12 || ticks.get() > 250 {
+            t.stop();
+        }
+    });
 }
 
 /// Swaps in icons that arrived after the picker list was built, without resetting its scroll.
@@ -517,7 +570,12 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
         .iter()
         .map(|c| PinRow {
             name: c.name.clone().into(),
-            target: if c.template.trim().is_empty() { c.file.clone() } else { format!("{}  (from {})", c.file, shorten_middle(&c.template, 40)) }.into(),
+            target: match c.template.trim() {
+                "" => format!("{}, starts empty", c.file),
+                t if t.starts_with(templates::PREFIX) => format!("{}, ready to use", c.file),
+                _ => format!("{}, a copy of your file", c.file),
+            }
+            .into(),
             letter: theme::tile_letter(&c.name).into(),
             tint: color_of(theme::tile_color(&c.name)),
             has_icon: false,
@@ -525,9 +583,35 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
         })
         .collect();
     g.set_create_items(ModelRc::new(VecModel::from(items)));
-    if g.get_features_status().is_empty() {
-        g.set_features_status(format!("{} of {} on the wheel. Switch a feature on or off, and use the arrows to change its slot.", on.len(), theme::SLOTS).into());
+    let ready: Vec<TemplateRow> = templates::TEMPLATES
+        .iter()
+        .map(|t| TemplateRow { name: t.name.into(), file: t.file.into(), added: cfg.create_items.iter().any(|c| c.template == template_id(t)) })
+        .collect();
+    let model = g.get_templates();
+    if model.row_count() == ready.len() {
+        for (i, r) in ready.into_iter().enumerate() {
+            model.set_row_data(i, r);
+        }
+    } else {
+        g.set_templates(ModelRc::new(VecModel::from(ready)));
     }
+    if g.get_features_status().is_empty() {
+        g.set_features_status(format!("{} of {} on the wheel. Switch a feature on or off, and use the arrows to change its slot.", on.len(), theme::MAX_SLOTS).into());
+    }
+}
+
+fn template_id(t: &templates::Template) -> String {
+    format!("{}{}", templates::PREFIX, t.id)
+}
+
+/// Keeps a copy of a file the user picked, so it still works when the original moves.
+fn keep_template(from: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let dir = nonet_core::paths::data_dir().join("templates");
+    std::fs::create_dir_all(&dir)?;
+    let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let to = (1..1000).map(|i| dir.join(if i == 1 { name.clone() } else { format!("{i} {name}") })).find(|p| !p.exists()).unwrap_or_else(|| dir.join(&name));
+    std::fs::copy(from, &to)?;
+    Ok(to)
 }
 
 /// Turns a Slint key press into a hotkey string such as "Alt+`", or None if it is not a usable key.
@@ -586,6 +670,237 @@ fn start_menu_dir() -> std::path::PathBuf {
         .unwrap_or_default()
 }
 
+/// Window property a second start uses to ask the open window for a page. Holds the page plus one.
+const PAGE_WISH: windows::core::PCWSTR = w!("NonetPageWish");
+
+fn page_number(name: &str) -> i32 {
+    match name {
+        "general" => 0,
+        "wheel" => 1,
+        "numpad" => 2,
+        "clipboard" => 3,
+        "search" => 4,
+        "shelf" => 5,
+        "appearance" => 6,
+        "features" => 7,
+        "create" => 8,
+        "icons" => 9,
+        "passwords" => 10,
+        n => n.parse().unwrap_or(2),
+    }
+}
+
+fn wished_page() -> Option<i32> {
+    unsafe {
+        let h = settings_window()?;
+        let v = GetPropW(h, PAGE_WISH).0 as isize as i32;
+        (v > 0).then(|| {
+            let _ = RemovePropW(h, PAGE_WISH);
+            v - 1
+        })
+    }
+}
+
+/// What the Icons page can change: taskbar pins, Desktop shortcuts and folders picked by hand.
+struct IconItem {
+    name: String,
+    place: &'static str,
+    path: std::path::PathBuf,
+}
+
+thread_local! {
+    static ICON_ITEMS: RefCell<Vec<IconItem>> = const { RefCell::new(Vec::new()) };
+    static ICON_CURRENT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static SECRETS: RefCell<Vec<vault::Entry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn icon_kind(p: &std::path::Path) -> Kind {
+    if p.is_dir() { Kind::Folder } else { Kind::App }
+}
+
+fn load_icon_items() {
+    let mut list: Vec<IconItem> = Vec::new();
+    for (place, links) in [("Taskbar", customize::taskbar_links()), ("Desktop", customize::desktop_links())] {
+        list.extend(links.into_iter().map(|l| IconItem { name: l.name, place, path: l.path }));
+    }
+    ICON_ITEMS.with(|i| {
+        let mut i = i.borrow_mut();
+        // Folders picked by hand stay until the window closes.
+        list.extend(i.drain(..).filter(|x| x.place == "Folder"));
+        *i = list;
+    });
+}
+
+fn show_icons(ui: &AppWindow) {
+    let g = ui.global::<Settings>();
+    ICON_ITEMS.with(|items| {
+        let items = items.borrow();
+        let rows: Vec<PinRow> = items
+            .iter()
+            .map(|a| {
+                let icon = icon_of(icon_kind(&a.path), &a.path.to_string_lossy());
+                PinRow {
+                    name: a.name.clone().into(),
+                    target: a.place.into(),
+                    letter: theme::tile_letter(&a.name).into(),
+                    tint: color_of(theme::tile_color(&a.name)),
+                    has_icon: icon.is_some(),
+                    icon: icon.unwrap_or_default(),
+                }
+            })
+            .collect();
+        g.set_icon_rows(ModelRc::new(VecModel::from(rows)));
+        let current = ICON_CURRENT.with(|c| c.get()).and_then(|i| items.get(i).map(|a| (i, a)));
+        g.set_icon_current(current.map(|(i, _)| i as i32).unwrap_or(-1));
+        if let Some((_, a)) = current {
+            g.set_icon_name(a.name.clone().into());
+            g.set_icon_changed(customize::is_changed(&a.path));
+        }
+    });
+}
+
+/// Runs a change on the chosen icon and reports how it went.
+fn change_icon(ui: &AppWindow, done: &str, f: impl FnOnce(&std::path::Path) -> Result<(), String>) {
+    let path = ICON_CURRENT.with(|c| c.get()).and_then(|i| ICON_ITEMS.with(|l| l.borrow().get(i).map(|a| a.path.clone())));
+    let Some(path) = path else { return };
+    let result = f(&path);
+    let key = format!("{}|{}", icon_kind(&path).label(), path.to_string_lossy().to_ascii_lowercase());
+    ICONS.with(|c| c.borrow_mut().remove(&key));
+    let g = ui.global::<Settings>();
+    g.set_icon_failed(result.is_err());
+    g.set_icon_status(result.err().unwrap_or_else(|| done.to_string()).into());
+    show_icons(ui);
+}
+
+fn show_secrets(ui: &AppWindow) {
+    let rows: Vec<SecretRow> = SECRETS.with(|s| s.borrow().iter().map(|e| SecretRow { name: e.name.clone().into(), user: e.user.clone().into() }).collect());
+    ui.global::<Settings>().set_secrets(ModelRc::new(VecModel::from(rows)));
+}
+
+fn secret_status(ui: &AppWindow, text: &str, failed: bool) {
+    let g = ui.global::<Settings>();
+    g.set_secret_status(text.into());
+    g.set_secret_failed(failed);
+}
+
+fn clear_secret_form(ui: &AppWindow) {
+    let g = ui.global::<Settings>();
+    g.set_secret_editing(-1);
+    g.set_secret_shown(false);
+    g.set_secret_name("".into());
+    g.set_secret_user("".into());
+    g.set_secret_value("".into());
+}
+
+/// Reads the saved list fresh, applies `f` and saves it. A list that cannot be read is left alone.
+fn edit_secrets(ui: &AppWindow, f: impl FnOnce(&mut Vec<vault::Entry>)) -> bool {
+    let saved = vault::load().and_then(|mut list| {
+        f(&mut list);
+        vault::save(&list).map(|_| list)
+    });
+    match saved {
+        Ok(list) => {
+            SECRETS.with(|s| *s.borrow_mut() = list);
+            show_secrets(ui);
+            true
+        }
+        Err(e) => {
+            secret_status(ui, &e, true);
+            false
+        }
+    }
+}
+
+fn setup_icons_and_passwords(ui: &AppWindow) {
+    let g = ui.global::<Settings>();
+    let swatches: Vec<Swatch> = customize::COLORS.iter().map(|c| Swatch { name: c.name.into(), tint: color_of(c.rgb) }).collect();
+    g.set_swatches(ModelRc::new(VecModel::from(swatches)));
+    let weak = ui.as_weak();
+    g.on_page_opened(move |page| {
+        let ui = weak.unwrap();
+        match page {
+            9 => {
+                load_icon_items();
+                show_icons(&ui);
+            }
+            10 => match vault::load() {
+                Ok(list) => {
+                    SECRETS.with(|s| *s.borrow_mut() = list);
+                    show_secrets(&ui);
+                }
+                Err(e) => secret_status(&ui, &e, true),
+            },
+            _ => {
+                // Nothing secret stays in memory while another page is open.
+                SECRETS.with(|s| s.borrow_mut().clear());
+                clear_secret_form(&ui);
+                secret_status(&ui, "", false);
+            }
+        }
+    });
+    let weak = ui.as_weak();
+    g.on_icon_pick(move |i| {
+        let ui = weak.unwrap();
+        ICON_CURRENT.with(|c| c.set(Some(i as usize)));
+        ui.global::<Settings>().set_icon_status("".into());
+        show_icons(&ui);
+    });
+    let weak = ui.as_weak();
+    g.on_icon_color(move |i| {
+        let Some(c) = customize::COLORS.get(i as usize) else { return };
+        change_icon(&weak.unwrap(), &format!("{} it is.", c.name), |p| if p.is_dir() { customize::color_folder(p, c) } else { customize::color_link(p, c) });
+    });
+    let weak = ui.as_weak();
+    g.on_secret_edit(move |i| {
+        let ui = weak.unwrap();
+        let Some(e) = SECRETS.with(|s| s.borrow().get(i as usize).cloned()) else { return };
+        let g = ui.global::<Settings>();
+        g.set_secret_editing(i);
+        g.set_secret_shown(false);
+        g.set_secret_name(e.name.clone().into());
+        g.set_secret_user(e.user.clone().into());
+        g.set_secret_value(e.secret.clone().into());
+        secret_status(&ui, "", false);
+    });
+    let weak = ui.as_weak();
+    g.on_secret_cancel(move || {
+        let ui = weak.unwrap();
+        clear_secret_form(&ui);
+        secret_status(&ui, "", false);
+    });
+    let weak = ui.as_weak();
+    g.on_secret_remove(move |i| {
+        let ui = weak.unwrap();
+        if edit_secrets(&ui, |list| {
+            if (i as usize) < list.len() {
+                list.remove(i as usize);
+            }
+        }) {
+            clear_secret_form(&ui);
+            secret_status(&ui, "Removed.", false);
+        }
+    });
+    let weak = ui.as_weak();
+    g.on_secret_save(move || {
+        let ui = weak.unwrap();
+        let g = ui.global::<Settings>();
+        let (name, user, secret) = (g.get_secret_name().trim().to_string(), g.get_secret_user().trim().to_string(), g.get_secret_value().to_string());
+        if name.is_empty() || secret.is_empty() {
+            secret_status(&ui, "It needs a name and a password.", true);
+            return;
+        }
+        let at = g.get_secret_editing();
+        let entry = vault::Entry { name, user, secret };
+        if edit_secrets(&ui, |list| match list.get_mut(at.max(0) as usize).filter(|_| at >= 0) {
+            Some(e) => *e = entry,
+            None => list.push(entry),
+        }) {
+            clear_secret_form(&ui);
+            secret_status(&ui, "Saved. Open Passwords on the wheel to use it.", false);
+        }
+    });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
@@ -596,7 +911,13 @@ fn main() {
         unsafe {
             let m = CreateMutexW(None, true, w!("Local\\NonetSettings"));
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                bring_forward();
+                // Still starting up means it comes to the front by itself in a moment.
+                if let Some(h) = settings_window() {
+                    if let Some(page) = flag("--page") {
+                        let _ = SetPropW(h, PAGE_WISH, Some(HANDLE((page_number(&page) + 1) as isize as *mut _)));
+                    }
+                    bring_forward(h);
+                }
                 return;
             }
             std::mem::forget(m);
@@ -606,18 +927,7 @@ fn main() {
     let cfg = if let Some(p) = flag("--config") { Config::load_from(std::path::Path::new(&p)) } else { Config::load() };
     let ui = AppWindow::new().expect("window");
     if let Some(page) = flag("--page") {
-        let p = match page.as_str() {
-            "general" => 0,
-            "wheel" => 1,
-            "features" => 7,
-            "numpad" => 2,
-            "clipboard" => 3,
-            "search" => 4,
-            "shelf" => 5,
-            "appearance" => 6,
-            n => n.parse().unwrap_or(2),
-        };
-        ui.set_page(p);
+        ui.set_page(page_number(&page));
     }
     apply_theme(&ui, &flag("--theme").unwrap_or_else(|| cfg.appearance.theme.clone()));
 
@@ -639,6 +949,9 @@ fn main() {
                 if let (Some(ui), Ok(s)) = (weak.upgrade(), st.try_borrow()) {
                     rebuild(&ui, &s);
                     fill_app_icons(&ui);
+                    if ui.get_page() == 9 {
+                        show_icons(&ui);
+                    }
                 }
             }));
         });
@@ -944,17 +1257,47 @@ fn main() {
                     s.cfg.storage.memo_dir.clear();
                     persist(&s);
                 }
-                "pick-create-template" => {
-                    if let Some(p) = rfd::FileDialog::new().set_title("Start new files from").pick_file() {
-                        let g = ui.global::<Settings>();
-                        g.set_create_template(p.to_string_lossy().to_string().into());
-                        if g.get_create_file().trim().is_empty() {
-                            if let Some(n) = p.file_name() {
-                                g.set_create_file(n.to_string_lossy().to_string().into());
+                "pick-create-file" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("New files start as a copy of").pick_file() {
+                        let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let status = match keep_template(&p) {
+                            Ok(to) => {
+                                let mut s = st.borrow_mut();
+                                let name = default_name(Kind::File, &file);
+                                s.cfg.create_items.push(nonet_core::CreateItem { name: name.clone(), file, template: to.to_string_lossy().into_owned() });
+                                persist(&s);
+                                format!("Added {name}.")
                             }
-                        }
+                            Err(e) => format!("Could not copy that file: {e}"),
+                        };
+                        ui.global::<Settings>().set_create_status(status.into());
                     }
                 }
+                "icon-folder" => {
+                    if let Some(p) = rfd::FileDialog::new().set_title("Choose a folder to customize").pick_folder() {
+                        let at = ICON_ITEMS.with(|l| {
+                            let mut l = l.borrow_mut();
+                            l.iter().position(|a| a.path == p).unwrap_or_else(|| {
+                                l.push(IconItem { name: default_name(Kind::Folder, &p.to_string_lossy()), place: "Folder", path: p });
+                                l.len() - 1
+                            })
+                        });
+                        ICON_CURRENT.with(|c| c.set(Some(at)));
+                        ui.global::<Settings>().set_icon_status("".into());
+                        show_icons(&ui);
+                    }
+                }
+                "icon-picture" => {
+                    let picked = rfd::FileDialog::new()
+                        .set_title("Choose a picture or an icon")
+                        .add_filter("Pictures, icons and programs", &["png", "jpg", "jpeg", "bmp", "gif", "webp", "ico", "exe", "lnk"])
+                        .pick_file();
+                    if let Some(pic) = picked {
+                        let pic = pic.to_string_lossy().into_owned();
+                        change_icon(&ui, "Changed.", |p| if p.is_dir() { customize::picture_folder(p, &pic) } else { customize::picture_link(p, &pic) });
+                    }
+                }
+                "icon-restore" => change_icon(&ui, "The original is back.", customize::restore),
                 "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {
                     if let Some(p) = pick_program("Pin an app") {
@@ -1024,13 +1367,13 @@ fn main() {
                         format!("The wheel needs at least one feature, so {} stays on.", feature.name)
                     } else {
                         slots.remove(pos);
-                        format!("{} is off. {} of {} on the wheel.", feature.name, slots.len(), theme::SLOTS)
+                        format!("{} is off. {} of {} on the wheel.", feature.name, slots.len(), theme::MAX_SLOTS)
                     }
-                } else if slots.len() >= theme::SLOTS {
-                    format!("The wheel holds {}. Turn another feature off to make room for {}.", theme::SLOTS, feature.name)
+                } else if slots.len() >= theme::MAX_SLOTS {
+                    format!("The wheel holds {}. Turn another feature off to make room for {}.", theme::MAX_SLOTS, feature.name)
                 } else {
                     slots.push(feature.id.to_string());
-                    format!("{} is on, in slot {}. {} of {} on the wheel.", feature.name, slots.len(), slots.len(), theme::SLOTS)
+                    format!("{} is on, in slot {}. {} of {} on the wheel.", feature.name, slots.len(), slots.len(), theme::MAX_SLOTS)
                 };
                 s.cfg.wheel.slots = slots;
                 persist(&s);
@@ -1065,29 +1408,37 @@ fn main() {
         g.on_add_create(move || {
             let ui = weak.unwrap();
             let g = ui.global::<Settings>();
-            let (name, file, template) = (g.get_create_name().trim().to_string(), g.get_create_file().trim().to_string(), g.get_create_template().trim().to_string());
-            let problem = if name.is_empty() {
-                Some("Give it a name for the list.")
-            } else if !nonet_core::paths::valid_file_name(&file) {
-                Some("The file name needs an extension, such as main.py, and no slashes.")
-            } else if !template.is_empty() && !std::path::Path::new(&template).is_file() {
-                Some("That template file does not exist.")
-            } else {
-                None
-            };
-            if let Some(p) = problem {
-                g.set_create_status(p.into());
+            let file = g.get_create_file().trim().to_string();
+            if !nonet_core::paths::valid_file_name(&file) {
+                g.set_create_status("Type a name with an extension, such as todo.txt, and no slashes.".into());
                 return;
             }
+            let name = default_name(Kind::File, &file);
+            g.set_create_status(format!("Added {name}.").into());
             {
                 let mut s = st.borrow_mut();
-                s.cfg.create_items.push(nonet_core::CreateItem { name, file, template });
+                s.cfg.create_items.push(nonet_core::CreateItem { name, file, template: String::new() });
                 persist(&s);
             }
-            g.set_create_name("".into());
             g.set_create_file("".into());
-            g.set_create_template("".into());
-            g.set_create_status("Added. It shows up in the Create panel.".into());
+            rebuild(&ui, &st.borrow());
+        });
+    }
+    {
+        let (st, weak) = (st.clone(), ui.as_weak());
+        g.on_toggle_template(move |i| {
+            let ui = weak.unwrap();
+            let Some(t) = templates::TEMPLATES.get(i as usize) else { return };
+            {
+                let mut s = st.borrow_mut();
+                let id = template_id(t);
+                let before = s.cfg.create_items.len();
+                s.cfg.create_items.retain(|c| c.template != id);
+                if s.cfg.create_items.len() == before {
+                    s.cfg.create_items.push(nonet_core::CreateItem { name: t.name.into(), file: t.file.into(), template: id });
+                }
+                persist(&s);
+            }
             rebuild(&ui, &st.borrow());
         });
     }
@@ -1154,6 +1505,19 @@ fn main() {
         });
     }
 
+    setup_icons_and_passwords(&ui);
+    g.invoke_page_opened(ui.get_page());
+    let page_timer = slint::Timer::default();
+    {
+        let weak = ui.as_weak();
+        page_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(250), move || {
+            if let (Some(ui), Some(p)) = (weak.upgrade(), wished_page()) {
+                ui.set_page(p);
+            }
+        });
+    }
+
+    let screenshot_off = screenshot.is_none();
     if let Some(path) = screenshot {
         if flag("--apps").is_some() {
             ui.global::<Settings>().invoke_act("open-apps".into());
@@ -1177,13 +1541,16 @@ fn main() {
         });
     }
 
-    if flag("--screenshot").is_none() {
-        ui.window().set_maximized(true);
-        // The toolkit can leave the window half way, so finish the job with the system call.
-        slint::Timer::single_shot(std::time::Duration::from_millis(80), bring_forward);
+    if screenshot_off {
+        let r = work_area();
+        if r.right > r.left {
+            ui.window().set_size(slint::PhysicalSize::new((r.right - r.left) as u32, (r.bottom - r.top) as u32));
+        }
+        // Maximizing before the first frame would show the window, hide it and show it again.
+        settle_window();
     }
     ui.run().expect("run");
-    drop(status_timer);
+    drop((status_timer, page_timer));
 }
 
 #[cfg(test)]

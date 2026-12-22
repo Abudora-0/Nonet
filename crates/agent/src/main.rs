@@ -6,6 +6,7 @@ mod autostart;
 mod clipboard;
 mod create;
 mod downloads;
+mod explorer;
 mod gfx;
 mod glass;
 mod hooks;
@@ -18,11 +19,15 @@ mod msg;
 mod note;
 mod numpad;
 mod panel;
+mod passwords;
 mod pill;
 mod popup;
+mod screentime;
 mod search;
 mod shelf;
+mod style;
 mod switch;
+mod sysinfo;
 mod tray;
 mod touchpad;
 mod trigger;
@@ -132,7 +137,7 @@ fn preview(args: &[String]) {
         "message" => popup::preview(&out, &code, pal, scale, true),
         "wheel" => wheel::preview(&out, hover, pal, scale),
         "pill" => pill::preview(&out, pal, scale),
-        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" | "voice" | "create" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
+        "search" | "clipboard" | "media" | "note" | "shelf" | "apps" | "downloads" | "voice" | "create" | "usage" | "stats" | "customize" => panel::preview(&out, what, pal, scale, hover.unwrap_or(0)),
         _ => Ok(()),
     };
     if let Err(e) = r {
@@ -189,6 +194,12 @@ fn apply_config(hwnd: HWND) {
     hooks::set_mouse_hook(cfg.wheel.middle_enabled || wheel::is_open());
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_WHEEL);
+        // Screen time is only counted for people who can see it.
+        if cfg.wheel.slots.iter().any(|s| s == "stats") {
+            SetTimer(Some(hwnd), TIMER_SCREEN_TIME, 60_000, None);
+        } else {
+            let _ = KillTimer(Some(hwnd), TIMER_SCREEN_TIME);
+        }
         if cfg.wheel.hotkey_enabled {
             if let Some((mods, vk)) = hotkey::parse(&cfg.wheel.hotkey) {
                 let _ = RegisterHotKey(Some(hwnd), HOTKEY_WHEEL, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk);
@@ -210,6 +221,38 @@ fn first_run() {
     let _ = cfg.save();
     app::with(|a| a.cfg = cfg);
     open_settings("general");
+}
+
+/// Starts a one-shot or repeating timer on the main window.
+pub fn start_timer(id: usize, ms: u32) {
+    if let Some(h) = app::with(|a| a.hwnd) {
+        unsafe { SetTimer(Some(h), id, ms, None) };
+    }
+}
+
+static NOTICES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Shows a short message. Works from any thread.
+pub fn notice(title: &str, sub: &str) {
+    if let Ok(mut n) = NOTICES.lock() {
+        n.push((title.into(), sub.into()));
+    }
+    unsafe {
+        if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+            let _ = PostMessageW(Some(h), WM_NOTICE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// A click on the tray arrives as several messages, and one window is enough.
+fn tray_clicked() {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let Ok(mut last) = LAST.lock() else { return };
+    if last.is_none_or(|t| t.elapsed().as_millis() > 700) {
+        *last = Some(Instant::now());
+        open_settings("");
+    }
 }
 
 fn open_settings(page: &str) {
@@ -251,6 +294,7 @@ fn schedule_panel_refresh() {
 /// Ends the voice memo, takes the recording card away and says where the file went.
 fn stop_memo() {
     pill::hide();
+    voice::set_paused(false);
     if let (Some(path), Some(cfg)) = (voice::stop(), app::with(|a| a.cfg.clone())) {
         popup::show_message(&cfg, "", "Memo saved", &path.to_string_lossy());
     }
@@ -347,6 +391,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = KillTimer(Some(hwnd), TIMER_PANEL_REFRESH);
                     panel::refresh_open();
                 }
+                TIMER_PANEL_LIVE => {
+                    if panel::tick_live() {
+                        SetTimer(Some(hwnd), TIMER_PANEL_LIVE, 1000, None);
+                    } else {
+                        let _ = KillTimer(Some(hwnd), TIMER_PANEL_LIVE);
+                    }
+                }
+                TIMER_SCREEN_TIME => screentime::tick(),
+                TIMER_PASTE_NEXT => {
+                    let _ = KillTimer(Some(hwnd), TIMER_PASTE_NEXT);
+                    clipboard::paste_next();
+                }
+                TIMER_SECRET => {
+                    let _ = KillTimer(Some(hwnd), TIMER_SECRET);
+                    clipboard::clear_secret();
+                }
                 TIMER_TRIM => {
                     let _ = KillTimer(Some(hwnd), TIMER_TRIM);
                     util::trim_memory();
@@ -390,6 +450,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some(cfg) = app::with(|a| a.cfg.clone()) {
                     wheel::activate(&cfg, slice as usize);
                 }
+            } else {
+                // The middle of the wheel turns the page.
+                wheel::turn_page(true);
             }
             LRESULT(0)
         }
@@ -515,8 +578,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             apply_config(hwnd);
             LRESULT(0)
         }
+        WM_WHEEL_PAGE => {
+            wheel::turn_page(wp.0 != 0);
+            LRESULT(0)
+        }
+        WM_NOTICE => {
+            let last = NOTICES.lock().ok().and_then(|mut n| n.drain(..).last());
+            if let (Some((title, sub)), Some(cfg)) = (last, app::with(|a| a.cfg.clone())) {
+                popup::show_message(&cfg, "", &title, &sub);
+            }
+            LRESULT(0)
+        }
         WM_VOICE_STOP => {
-            stop_memo();
+            if wp.0 == 1 {
+                pill::hide();
+                voice::discard();
+            } else {
+                stop_memo();
+            }
             LRESULT(0)
         }
         WM_SHOW_SETTINGS => {
@@ -525,8 +604,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TRAY => {
             let ev = (lp.0 & 0xFFFF) as u32;
-            if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK {
-                open_settings("");
+            if ev == WM_LBUTTONUP {
+                tray_clicked();
             } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
                 let paused = app::with(|a| a.paused).unwrap_or(false);
                 tray::show_menu(hwnd, paused);
@@ -551,11 +630,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 tray::ID_EXIT => {
                     let _ = voice::stop();
+                    screentime::save();
+                    clipboard::clear_secret();
                     tray::remove(hwnd);
                     PostQuitMessage(0);
                 }
                 _ => {}
             }
+            LRESULT(0)
+        }
+        WM_ENDSESSION if wp.0 != 0 => {
+            // Windows is shutting down: keep the running memo and today's screen time.
+            let _ = voice::stop();
+            screentime::save();
             LRESULT(0)
         }
         WM_DESTROY => {

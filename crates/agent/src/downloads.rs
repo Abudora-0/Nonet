@@ -1,5 +1,5 @@
-//! The Downloads panel: the latest files in your Downloads folder. Click opens one, and a row
-//! can be dragged straight out to move or copy it somewhere else.
+//! The Downloads panel: recent downloads, wherever they were saved. Click opens one, and rows can
+//! be dragged straight out into a folder.
 
 use crate::panel::{Content, IconSpec, Row};
 use nonet_core::Config;
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-const SHOWN: usize = 30;
+const SHOWN: usize = 60;
 
 thread_local! {
     static ITEMS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
@@ -28,7 +28,15 @@ fn known(id: &windows::core::GUID) -> Option<PathBuf> {
     }
 }
 
+/// Lets the end-to-end test use its own folder instead of the real one.
+fn test_folder() -> Option<PathBuf> {
+    std::env::var_os("NONET_DOWNLOADS_DIR").map(PathBuf::from)
+}
+
 fn folder() -> Option<PathBuf> {
+    if let Some(p) = test_folder() {
+        return Some(p);
+    }
     known(&windows::Win32::UI::Shell::FOLDERID_Downloads)
 }
 
@@ -37,45 +45,44 @@ fn partial(name: &str) -> bool {
     [".crdownload", ".part", ".tmp", ".download", ".opdownload"].iter().any(|e| n.ends_with(e))
 }
 
-/// Newest first, from the Downloads folder only. Folders and half-finished downloads are left out.
-fn latest(limit: usize) -> Vec<Found> {
-    let Some(dir) = folder() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<Found> = rd
-        .flatten()
-        .filter_map(|e| {
-            let md = e.metadata().ok()?;
-            let name = e.file_name().to_string_lossy().into_owned();
-            if md.is_dir() || partial(&name) || name.eq_ignore_ascii_case("desktop.ini") {
-                return None;
-            }
-            Some((e.path(), md.modified().ok()?, md.len()))
-        })
-        .collect();
-    files.sort_by(|a, b| b.1.cmp(&a.1));
-    files.truncate(limit);
-    files
-}
-
 type Found = (PathBuf, SystemTime, u64);
 
 /// Files this recent count as "recently downloaded".
 const RECENT_DAYS: u64 = 30;
 /// A scan gives up after this long, so a slow disk never hangs the panel.
 const SCAN_BUDGET: Duration = Duration::from_millis(2500);
-const REFRESH_AFTER: Duration = Duration::from_secs(45);
+const REFRESH_AFTER: Duration = Duration::from_secs(20);
+/// The Downloads folder itself is read every time the panel opens, within this time.
+const QUICK_BUDGET: Duration = Duration::from_millis(120);
+const DOWNLOADS_DEPTH: u8 = 6;
 
 static CACHE: Mutex<Option<(Instant, Vec<Found>)>> = Mutex::new(None);
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
 const SKIP_DIRS: &[&str] = &[
-    "windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "appdata", "node_modules", "recovery",
+    "windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "appdata", "node_modules", "recovery", "target", "build", "dist", "steamapps", "__pycache__",
 ];
 
 /// Windows marks a file that came from the internet with a Zone.Identifier stream. Browsers and
 /// most download tools set it, wherever they save the file.
 fn from_internet(path: &Path) -> bool {
     std::fs::File::open(format!("{}:Zone.Identifier", path.display())).is_ok()
+}
+
+/// Download managers often leave the mark out. Big files of the usual kinds count anyway.
+fn looks_downloaded(name: &str, len: u64) -> bool {
+    const KINDS: &[&str] = &["zip", "rar", "7z", "iso", "img", "msi", "msix", "apk", "mkv", "mp4", "avi", "webm", "gz", "xz", "torrent"];
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let installer = ext == "exe" && (lower.contains("setup") || lower.contains("install"));
+    len >= 20 * 1024 * 1024 && (installer || KINDS.contains(&ext))
+}
+
+/// Download managers can keep the date the file had on the server, so the later of the two dates
+/// says when it arrived here.
+fn arrived(md: &std::fs::Metadata) -> Option<SystemTime> {
+    let changed = md.modified().ok()?;
+    Some(md.created().map(|c| c.max(changed)).unwrap_or(changed))
 }
 
 fn walk(root: &Path, depth: u8, downloads: &Path, cutoff: SystemTime, deadline: Instant, seen: &mut HashSet<PathBuf>, out: &mut Vec<Found>) {
@@ -94,26 +101,49 @@ fn walk(root: &Path, depth: u8, downloads: &Path, cutoff: SystemTime, deadline: 
             }
             continue;
         }
-        let Ok(modified) = md.modified() else { continue };
-        if modified < cutoff || md.len() == 0 || partial(&name) || name.eq_ignore_ascii_case("desktop.ini") {
+        let Some(when) = arrived(&md) else { continue };
+        if when < cutoff || md.len() == 0 || partial(&name) || name.eq_ignore_ascii_case("desktop.ini") {
             continue;
         }
-        if path.starts_with(downloads) || from_internet(&path) {
-            out.push((path, modified, md.len()));
+        if path.starts_with(downloads) || from_internet(&path) || looks_downloaded(&name, md.len()) {
+            out.push((path, when, md.len()));
         }
     }
 }
 
+fn cutoff() -> SystemTime {
+    SystemTime::now() - Duration::from_secs(RECENT_DAYS * 86_400)
+}
+
+fn newest(mut list: Vec<Found>) -> Vec<Found> {
+    list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    list.dedup_by(|a, b| a.0 == b.0);
+    list.truncate(SHOWN);
+    list
+}
+
+/// What is in the Downloads folder right now.
+fn in_downloads() -> Vec<Found> {
+    let mut out = Vec::new();
+    if let Some(d) = folder() {
+        walk(&d, DOWNLOADS_DEPTH, &d, cutoff(), Instant::now() + QUICK_BUDGET, &mut HashSet::new(), &mut out);
+    }
+    out
+}
+
 /// Looks through the user profile and the other drives for recent files that came from the internet.
 fn scan() -> Vec<Found> {
+    if test_folder().is_some() {
+        return in_downloads();
+    }
     let downloads = folder().unwrap_or_default();
-    let cutoff = SystemTime::now() - Duration::from_secs(RECENT_DAYS * 86_400);
+    let cutoff = cutoff();
     let deadline = Instant::now() + SCAN_BUDGET;
     let mut out = Vec::new();
     let mut roots: Vec<(PathBuf, u8)> = Vec::new();
     // The places downloads usually end up go first, so a slow disk cannot starve them.
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
-    roots.push((downloads.clone(), 3));
+    roots.push((downloads.clone(), DOWNLOADS_DEPTH));
     for id in [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Videos, &FOLDERID_Music] {
         if let Some(p) = known(id) {
             roots.push((p, 4));
@@ -132,10 +162,7 @@ fn scan() -> Vec<Found> {
     for (root, depth) in roots {
         walk(&root, depth, &downloads, cutoff, deadline, &mut seen, &mut out);
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
-    out.dedup_by(|a, b| a.0 == b.0);
-    out.truncate(SHOWN);
-    out
+    newest(out)
 }
 
 /// Forgets how fresh the last scan was, for after a file was moved away.
@@ -199,8 +226,9 @@ pub fn content(_cfg: &Config) -> Content {
     refresh();
     let scanned = CACHE.lock().ok().and_then(|c| c.as_ref().map(|(_, v)| v.clone()));
     let waiting = scanned.is_none();
-    // Until the scan is done, show what is in the Downloads folder.
-    let files = scanned.unwrap_or_else(|| latest(SHOWN));
+    let mut files = in_downloads();
+    files.extend(scanned.unwrap_or_default().into_iter().filter(|f| f.0.exists()));
+    let files = newest(files);
     ITEMS.with(|i| *i.borrow_mut() = files.iter().map(|f| f.0.clone()).collect());
     let rows: Vec<Row> = files
         .iter()
@@ -220,7 +248,7 @@ pub fn content(_cfg: &Config) -> Content {
         meta: if waiting { "Looking on the PC".into() } else { format!("{} latest", rows.len()) },
         rows,
         empty: ("No downloads yet".into(), "Files you download show up here, wherever they were saved.".into()),
-        footer: "Click opens. Drag a row into a folder to move it there.".into(),
+        footer: "Click opens. Drag it into any folder. Ctrl+click picks several.".into(),
         ..Default::default()
     }
 }
@@ -229,15 +257,16 @@ pub fn item(idx: usize) -> Option<String> {
     ITEMS.with(|i| i.borrow().get(idx).map(|p| p.to_string_lossy().into_owned()))
 }
 
-pub fn open(idx: usize) {
-    if let Some(p) = item(idx) {
-        crate::launch::open(&p, "");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn big_unmarked_files_count_as_downloads() {
+        let mb = 1024 * 1024;
+        assert!(looks_downloaded("Movie.MKV", 900 * mb) && looks_downloaded("vlc-setup.exe", 45 * mb));
+        assert!(!looks_downloaded("game.exe", 400 * mb) && !looks_downloaded("small.zip", mb) && !looks_downloaded("notes.txt", 50 * mb));
+    }
 
     #[test]
     #[ignore = "walks the real disk"]

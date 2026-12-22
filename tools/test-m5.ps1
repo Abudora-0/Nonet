@@ -65,7 +65,7 @@ function Log() { if (Test-Path $log) { (Get-Content $log) -join ' | ' } else { '
 function WaitLog($pat, $ms) { $end = [DateTime]::Now.AddMilliseconds($ms); while ([DateTime]::Now -lt $end) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 5; if ((Log) -match $pat) { return } } }
 function ClearLog() { Remove-Item $log -ErrorAction SilentlyContinue }
 $fail = 0
-function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)]"; $script:fail++ } }
+function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)] [real input: $([In]::Real)]"; $script:fail++ } }
 $scale = [In]::GetDpiForSystem() / 96.0
 $cx = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2); $cy = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height / 2)
 function SlicePoint($k) { $a = $k * 45 * [Math]::PI / 180; @([int]($cx + 140 * $scale * [Math]::Sin($a)), [int]($cy - 140 * $scale * [Math]::Cos($a))) }
@@ -108,8 +108,11 @@ try {
   Check "wheel closes after saving" ((Log) -match 'wheel close')
 
   # Switch lists open windows.
+  $other = New-Object Windows.Forms.Form; $other.Text = 'Nonet test window'; $other.StartPosition = 'Manual'; $other.Location = New-Object Drawing.Point 40, 40; $other.Size = New-Object Drawing.Size 320, 200; $other.Show(); Pump 200
+  $other.SendToBack(); Pump 100
   OpenSlice 1 'switch list'
   Check "switch lists windows" ((Log) -match 'switch list [1-9]\d* windows')
+  $other.Close()
   CloseWheel
 
   }
@@ -141,5 +144,5 @@ try {
   [In]::PassLeft = $false
   CloseWheel
 }
-finally { [In]::PassLeft = $false; Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue; Get-Process | Where-Object { $_.MainWindowTitle -eq '' -and $_.ProcessName -eq 'nonet' } | Out-Null }
+finally { [In]::ReleaseButtons(); [In]::PassLeft = $false; Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue; Get-Process | Where-Object { $_.MainWindowTitle -eq '' -and $_.ProcessName -eq 'nonet' } | Out-Null }
 if ($fail -gt 0) { "$fail check(s) failed"; exit 1 } else { "all checks passed" }

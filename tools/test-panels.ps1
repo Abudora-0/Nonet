@@ -87,14 +87,23 @@ function Log() { if (Test-Path $log) { (Get-Content $log) -join ' | ' } else { '
 function WaitLog($pat, $ms) { $end = [DateTime]::Now.AddMilliseconds($ms); while ([DateTime]::Now -lt $end) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 5; if ((Log) -match $pat) { return } } }
 function ClearLog() { Remove-Item $log -ErrorAction SilentlyContinue }
 $fail = 0
-function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)]"; $script:fail++ } }
+function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name   [log: $(Log)] [seen: $([In]::Seen)] [real input: $([In]::Real)]"; $script:fail++ } }
 $scale = [In]::GetDpiForSystem() / 96.0
 $cx = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2); $cy = [int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height / 2)
 function SlicePoint($k) { $a = $k * 45 * [Math]::PI / 180; @([int]($cx + 140 * $scale * [Math]::Sin($a)), [int]($cy - 140 * $scale * [Math]::Cos($a))) }
 function Hotkey() { [In]::Key(0x12, $true); [In]::Key(0xC0, $true); [In]::Key(0xC0, $false); [In]::Key(0x12, $false) }
 function Tap($vk) { [In]::Key($vk, $true); [In]::Key($vk, $false); Pump 60 }
 function Click() { [In]::Mouse(2); Pump 30; [In]::Mouse(4); Pump 150 }
+# Everything is pasted into this window, never into whatever the person has open.
+$target = New-Object Windows.Forms.Form; $target.Text = 'Nonet test window'; $target.TopMost = $true; $target.StartPosition = 'Manual'
+$target.Location = New-Object Drawing.Point 40, 40; $target.Size = New-Object Drawing.Size 320, 200
+function FrontTarget() {
+  if (-not $target.Visible) { $target.Show(); Pump 200 }
+  for ($i = 0; $i -lt 5 -and [In]::GetForegroundWindow() -ne $target.Handle; $i++) { $was = [In]::PassLeft; [In]::PassLeft = $true; [In]::MoveTo(200, 160); Pump 80; Click; [In]::PassLeft = $was }
+  if ([In]::GetForegroundWindow() -ne $target.Handle) { throw 'the test window could not be brought to the front' }
+}
 function OpenSlice($k, $pat) {
+  FrontTarget
   [In]::MoveTo($cx, $cy); Pump 80; ClearLog; [In]::Take() | Out-Null
   Hotkey; WaitLog 'wheel open' 3000
   $p = SlicePoint $k; [In]::MoveTo($p[0], $p[1]); Pump 150; Click
@@ -117,11 +126,21 @@ try {
   SetClip "beta-two"; Pump 500   # moves beta-two back to the top
   OpenSlice 2 'panel rect'
   Check "clipboard panel opens" ((Log) -match 'panel open Clipboard')
+  [In]::PassLeft = $true                                  # this panel takes real clicks
   ClickRow 1                                              # second row is alpha-one
+  [In]::PassLeft = $false
   WaitLog 'clipboard paste' 2000; Pump 400
   Check "clicking a row pastes that item" ((Log) -match 'clipboard paste 1' -and [Windows.Forms.Clipboard]::GetText() -eq 'alpha-one')
   Check "Ctrl+V was sent" ([In]::Seen.ToString() -match 'KA2|K11' -and [In]::Seen.ToString() -match 'K56')
   Check "wheel closes after pasting" ((Log) -match 'wheel close')
+
+  # Several rows at once: Space picks, Enter pastes them in the order they were picked.
+  SetClip "gamma-three"; Pump 500
+  OpenSlice 2 'panel rect'
+  Tap 0x20; Tap 0x28; Tap 0x20
+  Check "Space picks rows" ((Log) -match 'panel picked \[0, 1\]')
+  Tap 0x0D; WaitLog 'clipboard paste' 2000; Pump 400
+  Check "picked texts are pasted together" ([Windows.Forms.Clipboard]::GetText() -match '^gamma-three\r\n(alpha-one|beta-two)$')
 
   # Search with a stand-in for Everything.
   [FakeEverything]::Start($work)
@@ -134,7 +153,7 @@ try {
   Check "Everything received the query" ([FakeEverything]::LastQuery -eq 'rep')
   Tap 0x08; WaitLog 'search q="re"' 2000
   Check "backspace edits the query" ((Log) -match 'search q="re" ')
-  Tap 0x0D; WaitLog 'search activate' 2000; Pump 1500
+  Tap 0x0D; WaitLog 'search activate' 2000; for ($i = 0; $i -lt 60 -and -not (Test-Path $ran); $i++) { Pump 100 }
   Check "Enter opens the first result" ((Log) -match 'search activate .*run-me.cmd' -and (Test-Path $ran))
   Check "wheel closes after opening" ((Log) -match 'wheel close')
 
@@ -147,5 +166,5 @@ try {
   [In]::Key(0x1B, $true); [In]::Key(0x1B, $false); Pump 300
   Check "Esc closes the wheel and panel" ((Log) -match 'wheel close')
 }
-finally { Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue }
+finally { [In]::ReleaseButtons(); Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue }
 if ($fail -gt 0) { "$fail check(s) failed"; exit 1 } else { "all checks passed" }

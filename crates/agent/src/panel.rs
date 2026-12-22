@@ -26,8 +26,11 @@ const GAP: f32 = 12.0;
 // Read by the hooks without touching any RefCell.
 pub static OPEN: AtomicBool = AtomicBool::new(false);
 pub static TEXT: AtomicBool = AtomicBool::new(false);
-/// Clicks on the card go to the window itself (the Shelf needs real mouse input to start a drag).
+/// Clicks on the card go to the window itself, which rows need to start a drag. These panels also
+/// let you pick several rows.
 pub static PASS: AtomicBool = AtomicBool::new(false);
+/// Files are being dragged out. The hooks leave everything alone until the drag ends.
+pub static DRAGGING: AtomicBool = AtomicBool::new(false);
 static L: AtomicI32 = AtomicI32::new(0);
 static T: AtomicI32 = AtomicI32::new(0);
 static R: AtomicI32 = AtomicI32::new(0);
@@ -51,6 +54,10 @@ pub enum Kind {
     Folders,
     Voice,
     Create,
+    Usage,
+    Stats,
+    Passwords,
+    Customize,
 }
 
 impl Kind {
@@ -67,18 +74,27 @@ impl Kind {
             "folders" => Kind::Folders,
             "voice" => Kind::Voice,
             "create" => Kind::Create,
+            "usage" => Kind::Usage,
+            "stats" => Kind::Stats,
+            "passwords" => Kind::Passwords,
+            "customize" => Kind::Customize,
             _ => return None,
         })
     }
 
-    /// Panels whose rows can be dragged out of the card.
-    fn draggable(self) -> bool {
-        matches!(self, Kind::Shelf | Kind::Downloads)
+    /// Panels where several rows can be picked, and files dragged out of the card.
+    fn multi(self) -> bool {
+        matches!(self, Kind::Shelf | Kind::Downloads | Kind::Clipboard)
+    }
+
+    /// Panels that show changing numbers.
+    fn live(self) -> bool {
+        matches!(self, Kind::Usage | Kind::Stats)
     }
 
     /// Kinds that take typed text from the keyboard.
     fn is_text(self) -> bool {
-        matches!(self, Kind::Search | Kind::Switch | Kind::Note | Kind::Create)
+        matches!(self, Kind::Search | Kind::Switch | Kind::Note | Kind::Create | Kind::Passwords)
     }
 }
 
@@ -86,6 +102,8 @@ pub enum IconSpec {
     /// A real shell icon, with the letter tile as the fallback.
     Shell { kind: nonet_core::Kind, target: String, name: String },
     Glyph(&'static [&'static str]),
+    /// A folder in this color.
+    Swatch(u32),
 }
 
 impl IconSpec {
@@ -113,6 +131,8 @@ pub struct Content {
     /// Placeholder of the search box. None means a plain title header.
     pub input: Option<String>,
     pub rows: Vec<Row>,
+    /// A filled bar under the title of each row, 0 to 1. Negative means none.
+    pub bars: Vec<f32>,
     pub empty: (String, String),
     pub footer: String,
     pub footer_error: bool,
@@ -138,7 +158,17 @@ struct Live {
     size: (i32, i32),
     /// Row and screen point where the left button went down, for click versus drag.
     press: Option<(usize, (i32, i32))>,
+    /// Picked rows in the order they were picked.
+    picked: Vec<usize>,
+    /// Where a Shift+click range starts.
+    range_from: usize,
 }
+
+/// The left part of a row, around its icon, picks the row instead of opening it.
+const PICK_W: f32 = 58.0;
+const TIMER_DRAG: usize = 1;
+/// How far the pointer moves with the button down before a click becomes a drag.
+const DRAG_START: f32 = 6.0;
 
 thread_local! {
     static PANEL: RefCell<Option<Live>> = const { RefCell::new(None) };
@@ -174,7 +204,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             return LRESULT(1);
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        // The Shelf gets real mouse input so a press can turn into a drag out of the panel.
+        // These panels get real mouse input, so a press can turn into a drag out of the panel.
         WM_LBUTTONDOWN if PASS.load(Relaxed) => {
             let pt = cursor();
             with_live(|l| l.press = row_at(l, pt.0, pt.1).map(|r| (r, pt)));
@@ -183,50 +213,130 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_MOUSEMOVE if PASS.load(Relaxed) && wp.0 & 1 != 0 => {
             let pt = cursor();
-            let start = with_live(|l| l.press).flatten();
-            if let Some((row, from)) = start {
-                let (dx, dy) = ((pt.0 - from.0).abs(), (pt.1 - from.1).abs());
-                if dx.max(dy) > 6 {
+            if let Some((row, from)) = with_live(|l| l.press).flatten() {
+                let far = with_live(|l| DRAG_START * l.gfx.scale).unwrap_or(DRAG_START);
+                // A row without files stays a click, however shaky the hand.
+                if (pt.0 - from.0).abs().max((pt.1 - from.1).abs()) as f32 > far && has_files(row) {
                     with_live(|l| l.press = None);
                     let _ = ReleaseCapture();
-                    let kind = with_live(|l| l.kind);
-                    let downloads = kind == Some(Kind::Downloads);
-                    let path = if downloads { crate::downloads::item(row) } else { crate::shelf::item(row) };
-                    if let Some(path) = path {
-                        crate::shelf::drag_out_path(path, downloads);
-                        if downloads {
-                            crate::downloads::invalidate();
-                        }
-                        refresh_open();
-                    }
+                    drag_out(hwnd, row);
                 }
             }
             LRESULT(0)
         }
+        WM_TIMER if wp.0 == TIMER_DRAG => {
+            hide_when_left();
+            LRESULT(0)
+        }
         WM_LBUTTONUP if PASS.load(Relaxed) => {
             let _ = ReleaseCapture();
+            const SHIFT: usize = 4;
+            const CTRL: usize = 8;
             let pt = cursor();
-            if let Some((row, _)) = with_live(|l| l.press.take()).flatten() {
-                let (kind, on_remove) = with_live(|l| {
-                    let right = l.pos.0 + l.size.0;
-                    (l.kind, pt.0 > right - (44.0 * l.gfx.scale) as i32)
+            let released = with_live(|l| l.press.take().filter(|(row, _)| row_at(l, pt.0, pt.1) == Some(*row))).flatten();
+            if let Some((row, (x, _))) = released {
+                let (kind, left, right) = with_live(|l| {
+                    let lx = (x - l.pos.0) as f32 / l.gfx.scale;
+                    (l.kind, lx < PICK_W, lx > W - 44.0)
                 })
-                .unwrap_or((Kind::Shelf, false));
-                if kind == Kind::Shelf && on_remove {
-                    crate::shelf::remove(row);
+                .unwrap_or((Kind::Shelf, false, false));
+                if wp.0 & SHIFT != 0 {
+                    with_live(|l| {
+                        let (a, b) = (l.range_from.min(row), l.range_from.max(row));
+                        l.picked = (a..=b).collect();
+                        render(l);
+                    });
+                } else if left || wp.0 & CTRL != 0 {
+                    with_live(|l| pick(l, row));
+                } else if kind == Kind::Shelf && right {
+                    crate::shelf::remove(&[row]);
                 } else {
-                    crate::close_wheel();
-                    if kind == Kind::Downloads {
-                        crate::downloads::open(row);
-                    } else {
-                        crate::shelf::open(row);
-                    }
+                    activate(row, false);
                 }
             }
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
+}
+
+/// Adds a row to the picked ones, or takes it out.
+fn pick(l: &mut Live, row: usize) {
+    if row >= l.content.rows.len() {
+        return;
+    }
+    match l.picked.iter().position(|&p| p == row) {
+        Some(i) => {
+            l.picked.remove(i);
+        }
+        None => l.picked.push(row),
+    }
+    l.range_from = row;
+    l.sel = row;
+    crate::trace!("panel picked {:?}", l.picked);
+    render(l);
+}
+
+/// The rows an action on `row` works on: every picked row when it is one of them.
+fn chosen(row: usize) -> Vec<usize> {
+    with_live(|l| if l.picked.contains(&row) { l.picked.clone() } else { vec![row] }).unwrap_or_default()
+}
+
+fn files_of(kind: Kind, rows: &[usize]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|&r| match kind {
+            Kind::Downloads => crate::downloads::item(r).into_iter().collect(),
+            Kind::Shelf => crate::shelf::item(r).into_iter().collect(),
+            Kind::Clipboard => crate::clipboard::files_of(r),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+fn has_files(row: usize) -> bool {
+    with_live(|l| l.kind).is_some_and(|kind| !files_of(kind, &chosen(row)).is_empty())
+}
+
+fn drag_out(hwnd: HWND, row: usize) {
+    use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
+    let Some(kind) = with_live(|l| l.kind) else { return };
+    let files = files_of(kind, &chosen(row));
+    if files.is_empty() {
+        return;
+    }
+    // The Shelf and the clipboard only refer to files, so they never move the original.
+    let allowed = if kind == Kind::Downloads { DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+    DRAGGING.store(true, Relaxed);
+    unsafe { SetTimer(Some(hwnd), TIMER_DRAG, 30, None) };
+    let taken = crate::explorer::drag(hwnd, &files, allowed);
+    let _ = unsafe { KillTimer(Some(hwnd), TIMER_DRAG) };
+    DRAGGING.store(false, Relaxed);
+    if kind == Kind::Downloads {
+        crate::downloads::invalidate();
+    }
+    if taken {
+        crate::close_wheel();
+    } else {
+        wheel::set_visible(true);
+        refresh_open();
+    }
+}
+
+/// Once the files leave the panel, the wheel gets out of the way of the folder behind it.
+fn hide_when_left() {
+    let (x, y) = cursor();
+    const NEAR: i32 = 30;
+    let near = x >= L.load(Relaxed) - NEAR && x < R.load(Relaxed) + NEAR && y >= T.load(Relaxed) - NEAR && y < B.load(Relaxed) + NEAR;
+    if near || wheel::inside_disc(x, y) {
+        return;
+    }
+    with_live(|l| unsafe {
+        if IsWindowVisible(l.hwnd).as_bool() {
+            crate::trace!("panel hidden for the drag");
+            let _ = ShowWindow(l.hwnd, SW_HIDE);
+        }
+    });
+    wheel::set_visible(false);
 }
 
 fn build(kind: Kind, query: &str, cfg: &Config) -> Content {
@@ -242,6 +352,10 @@ fn build(kind: Kind, query: &str, cfg: &Config) -> Content {
         Kind::Folders => folders_content(cfg),
         Kind::Voice => crate::voice::content(),
         Kind::Create => crate::create::content(query),
+        Kind::Usage => crate::sysinfo::usage(),
+        Kind::Stats => crate::sysinfo::stats(),
+        Kind::Passwords => crate::passwords::content(query),
+        Kind::Customize => crate::style::content(),
     }
 }
 
@@ -346,8 +460,11 @@ fn open_at(kind: Kind, cfg: &Config, standalone: bool) {
         }
     };
     crate::search::reset();
-    if kind == Kind::Switch {
-        crate::switch::reset();
+    match kind {
+        Kind::Switch => crate::switch::reset(),
+        Kind::Customize => crate::style::find(),
+        Kind::Usage | Kind::Stats => crate::sysinfo::reset(),
+        _ => {}
     }
     let query = if kind == Kind::Note { crate::note::draft() } else { String::new() };
     let content = build(kind, &query, cfg);
@@ -365,11 +482,17 @@ fn open_at(kind: Kind, cfg: &Config, standalone: bool) {
         pos: (0, 0),
         size: (1, 1),
         press: None,
+        picked: Vec::new(),
+        range_from: 0,
     };
     crate::trace!("panel open {:?}", kind);
     TEXT.store(kind.is_text(), Relaxed);
     wheel::TEXT_FOCUS.store(kind.is_text(), Relaxed);
-    PASS.store(kind.draggable(), Relaxed);
+    PASS.store(kind.multi(), Relaxed);
+    if kind.live() {
+        // The first reading has nothing to compare with, so the second one follows quickly.
+        crate::start_timer(crate::msg::TIMER_PANEL_LIVE, 350);
+    }
     if kind == Kind::Shelf {
         crate::shelf::register_target(hwnd, crate::shelf::Area::Panel);
     }
@@ -387,6 +510,9 @@ pub fn close() {
         if live.kind == Kind::Search {
             crate::schedule_index_drop();
         }
+        if live.kind == Kind::Passwords {
+            crate::passwords::forget();
+        }
         if live.kind == Kind::Shelf {
             crate::shelf::revoke_target(live.hwnd);
         }
@@ -394,6 +520,15 @@ pub fn close() {
             let _ = DestroyWindow(live.hwnd);
         }
     }
+}
+
+/// Reads the changing numbers again. False when no such panel is open any more.
+pub fn tick_live() -> bool {
+    let on = with_live(|l| l.kind.live()).unwrap_or(false);
+    if on {
+        refresh_open();
+    }
+    on
 }
 
 /// Draws the open panel again, for example when an icon has arrived.
@@ -409,7 +544,7 @@ fn render(live: &mut Live) {
     let (cw, ch) = card_size(&live.content);
     let s = live.gfx.scale;
     let Ok(surface) = Surface::new(&live.gfx, cw + MARGIN * 2.0, ch + MARGIN * 2.0) else { return };
-    let (sel, top) = (live.sel, live.top);
+    let hint = pick_hint(live);
 
     let (cx, cy, r) = live.anchor;
     let (work, _) = crate::popup::cursor_monitor();
@@ -429,7 +564,7 @@ fn render(live: &mut Live) {
     live.size = (card_w, card_h);
     let m = (MARGIN * s) as i32;
     live.gfx.origin.set((x - m, y - m));
-    let _ = surface.draw(&live.gfx, |c| paint(c, &live.content, &live.query, cw, ch, sel, top));
+    let _ = surface.draw(&live.gfx, |c| paint(c, &live.content, &live.query, (cw, ch), &Marks { sel: live.sel, top: live.top, picked: &live.picked, multi: live.kind.multi(), hint: hint.as_deref() }));
     surface.present(live.hwnd, x - m, y - m);
     unsafe {
         let _ = ShowWindow(live.hwnd, SW_SHOWNOACTIVATE);
@@ -445,7 +580,40 @@ fn visible(content: &Content, top: usize) -> usize {
     content.rows.len().saturating_sub(top).min(MAX_ROWS)
 }
 
-fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top: usize) {
+/// Footer text while rows are picked.
+fn pick_hint(l: &Live) -> Option<String> {
+    let n = l.picked.len();
+    if n == 0 {
+        return None;
+    }
+    Some(match l.kind {
+        Kind::Clipboard => format!("{n} picked. Enter pastes them in this order."),
+        _ => format!("{n} picked. Drag them into a folder, or press Ctrl+C."),
+    })
+}
+
+struct Marks<'a> {
+    sel: usize,
+    top: usize,
+    picked: &'a [usize],
+    multi: bool,
+    hint: Option<&'a str>,
+}
+
+/// The box that shows whether a row is picked, over the corner of its icon.
+fn paint_pick(c: &Canvas, x: f32, y: f32, on: bool) {
+    let p = &c.g.pal;
+    let b = (x, y, 18.0, 18.0);
+    c.fill_rrect(b, 5.0, if on { p.accent } else { p.solid });
+    if on {
+        c.icon(crate::icons::CHECK, x + 1.0, y + 1.0, 16.0, p.on_accent, 2.4);
+    } else {
+        c.stroke_rrect(b, 5.0, p.secondary, 1.0);
+    }
+}
+
+fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
+    let (sel, top) = (m.sel, m.top);
     let p = &c.g.pal;
     let (x0, y0) = (MARGIN, MARGIN);
     let rect = (x0, y0, w, h);
@@ -505,6 +673,10 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
         for (i, row) in ct.rows.iter().skip(top).take(MAX_ROWS).enumerate() {
             let y = ry + i as f32 * ROW_H;
             let lit = top + i == sel;
+            let on = m.picked.contains(&(top + i));
+            if on {
+                c.fill_rrect((x0 + 8.0, y + 2.0, w - 16.0, ROW_H - 4.0), 4.0, with_alpha(p.accent, 0.12));
+            }
             if lit {
                 c.fill_rrect((x0 + 8.0, y + 2.0, w - 16.0, ROW_H - 4.0), 4.0, p.hover);
                 c.fill_rrect((x0 + 8.0, y + 14.0, 3.0, 20.0), 1.5, p.accent);
@@ -517,12 +689,28 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
                     c.fill_rrect((ix, iy, 32.0, 32.0), 6.0, p.hover);
                     c.icon(g, ix + 6.0, iy + 6.0, 20.0, p.text, 1.5);
                 }
+                IconSpec::Swatch(rgb) => {
+                    let color = Rgba::solid(*rgb);
+                    c.fill_rrect((ix + 1.0, iy + 5.0, 15.0, 10.0), 3.0, with_alpha(color, 0.75));
+                    c.fill_rrect((ix + 1.0, iy + 8.0, 30.0, 20.0), 3.5, color);
+                }
             }
+            if m.multi && (on || lit || !m.picked.is_empty()) {
+                paint_pick(c, ix - 6.0, iy - 5.0, on);
+            }
+            let bar = ct.bars.get(top + i).copied().filter(|b| *b >= 0.0);
             let tx = ix + 32.0 + 12.0;
             let right_w = if row.removable { 36.0 } else if row.right.is_empty() { 0.0 } else { 76.0 };
             let tw = w - (tx - x0) - 16.0 - right_w;
-            c.text(&row.title, (tx, y + 5.0, tw, 20.0), 14.0, 400, p.text, Align::Left);
+            // A title with nothing under it sits in the middle of the row.
+            let ty = if row.sub.is_empty() && bar.is_none() { y + 14.0 } else { y + 5.0 };
+            c.text(&row.title, (tx, ty, tw, 20.0), 14.0, 400, p.text, Align::Left);
             c.text(&row.sub, (tx, y + 24.0, tw, 18.0), 12.0, 400, p.secondary, Align::Left);
+            if let Some(b) = bar {
+                let (by, bw) = (y + 32.0, tw - 8.0);
+                c.fill_rrect((tx, by, bw, 5.0), 2.5, p.hover);
+                c.fill_rrect((tx, by, (bw * b.min(1.0)).max(5.0), 5.0), 2.5, if b > 0.9 { p.error } else { p.accent });
+            }
             if row.removable {
                 if lit {
                     c.icon(crate::icons::CLOSE, x0 + w - 16.0 - 24.0, y + (ROW_H - 16.0) / 2.0, 16.0, p.secondary, 1.5);
@@ -531,19 +719,18 @@ fn paint(c: &Canvas, ct: &Content, query: &str, w: f32, h: f32, sel: usize, top:
                 c.text(&row.right, (x0 + w - 16.0 - right_w, y, right_w, ROW_H), 12.0, 400, p.secondary, Align::Right);
             }
         }
-        if ct.rows.len() > MAX_ROWS {
-            let track = MAX_ROWS as f32 * ROW_H - 12.0;
-            let len = (track * MAX_ROWS as f32 / ct.rows.len() as f32).max(18.0);
-            let off = (track - len) * top as f32 / (ct.rows.len() - MAX_ROWS) as f32;
-            c.fill_rrect((x0 + w - 6.0, ry + 6.0 + off, 3.0, len), 1.5, Rgba(p.secondary.0, 0.45));
-        }
     }
 
     // Footer.
     let fy = y0 + h - FOOTER_H;
     c.fill_rect((x0, fy, w, FOOTER_H), p.footer);
     c.fill_rect((x0, fy, w, 1.0), p.border);
-    c.text(&ct.footer, (x0 + 20.0, fy, w - 40.0, FOOTER_H), 12.0, 400, if ct.footer_error { p.error } else { p.secondary }, Align::Left);
+    // Says there is more below, without a scroll bar.
+    let more = top + MAX_ROWS < ct.rows.len();
+    if more {
+        c.icon(crate::icons::MORE, x0 + w - 34.0, fy + 9.0, 16.0, p.secondary, 1.8);
+    }
+    c.text(m.hint.unwrap_or(&ct.footer), (x0 + 20.0, fy, w - if more { 60.0 } else { 40.0 }, FOOTER_H), 12.0, 400, if ct.footer_error { p.error } else { p.secondary }, Align::Left);
 
     if clip.is_some() {
         c.pop_clip();
@@ -607,7 +794,9 @@ pub fn on_scroll(delta: i32) {
         if n <= MAX_ROWS {
             return;
         }
-        let step = if delta > 0 { -1isize } else { 1 };
+        // A notch moves two rows. Touchpads send many small steps, which move one each.
+        let rows = if delta.abs() >= 120 { 2 } else { 1 };
+        let step = if delta > 0 { -rows } else { rows };
         let top = (l.top as isize + step).clamp(0, (n - MAX_ROWS) as isize) as usize;
         if top != l.top {
             l.top = top;
@@ -621,7 +810,19 @@ fn refresh(l: &mut Live) {
     if l.kind == Kind::Note {
         crate::note::set_draft(&l.query);
     }
-    l.content = build(l.kind, &l.query, &l.cfg);
+    let old = std::mem::replace(&mut l.content, build(l.kind, &l.query, &l.cfg));
+    // Picked rows stay picked when the list moves under them.
+    let rows = &l.content.rows;
+    // Ages such as "2 min ago" change on their own, and Downloads shows them in the second line.
+    let ages = l.kind == Kind::Downloads;
+    let same = |a: &Row, b: &Row| a.title == b.title && (ages || a.sub == b.sub);
+    let mut picked: Vec<usize> = Vec::new();
+    for i in std::mem::take(&mut l.picked) {
+        let Some(was) = old.rows.get(i) else { continue };
+        let now = if rows.get(i).is_some_and(|r| same(r, was)) { Some(i) } else { rows.iter().position(|r| same(r, was)) };
+        picked.extend(now.filter(|n| !picked.contains(n)));
+    }
+    l.picked = picked;
     keep_visible(l);
     render(l);
 }
@@ -671,6 +872,9 @@ pub fn on_key(vk: u32, ctrl: bool) {
     const HOME: u32 = 0x24;
     const UP: u32 = 0x26;
     const DOWN: u32 = 0x28;
+    const SPACE: u32 = 0x20;
+    const A: u32 = 0x41;
+    const C: u32 = 0x43;
     const V: u32 = 0x56;
     const DELETE: u32 = 0x2E;
     crate::trace!("panel key {:#04x} ctrl={}", vk, ctrl);
@@ -682,15 +886,40 @@ pub fn on_key(vk: u32, ctrl: bool) {
             });
             return;
         }
-        let sel = with_live(|l| l.sel);
+        // With rows picked, Enter works on those.
+        let sel = with_live(|l| l.picked.first().copied().unwrap_or(l.sel));
         if let Some(i) = sel {
             activate(i, ctrl);
+        }
+        return;
+    }
+    if ctrl && vk == C {
+        copy_picked();
+        return;
+    }
+    if vk == DELETE {
+        let Some((kind, row)) = with_live(|l| (l.kind, l.picked.first().copied().unwrap_or(l.sel))) else { return };
+        match kind {
+            Kind::Shelf => crate::shelf::remove(&chosen(row)),
+            Kind::Clipboard => {
+                crate::clipboard::remove(&chosen(row));
+                with_live(|l| l.picked.clear());
+                refresh_open();
+            }
+            _ => {}
         }
         return;
     }
     with_live(|l| {
         let n = l.content.rows.len();
         match vk {
+            SPACE if l.kind.multi() => {
+                let row = l.sel;
+                return pick(l, row);
+            }
+            A if ctrl && l.kind.multi() => {
+                l.picked = if l.picked.len() == n { Vec::new() } else { (0..n).collect() };
+            }
             UP => l.sel = l.sel.saturating_sub(1),
             DOWN => l.sel = (l.sel + 1).min(n.saturating_sub(1)),
             PRIOR => l.sel = l.sel.saturating_sub(MAX_ROWS),
@@ -706,11 +935,6 @@ pub fn on_key(vk: u32, ctrl: bool) {
                 l.sel = 0;
                 l.top = 0;
                 refresh(l);
-                return;
-            }
-            DELETE if l.kind == Kind::Shelf => {
-                let sel = l.sel;
-                crate::shelf::remove(sel);
                 return;
             }
             V if ctrl && l.kind.is_text() => {
@@ -736,6 +960,22 @@ pub fn on_key(vk: u32, ctrl: bool) {
     });
 }
 
+/// Ctrl+C: puts the picked rows on the clipboard, ready for any folder or window.
+fn copy_picked() {
+    let Some((kind, row, cfg)) = with_live(|l| (l.kind, l.picked.first().copied().unwrap_or(l.sel), l.cfg.clone())) else { return };
+    let rows = chosen(row);
+    let done = match kind {
+        Kind::Clipboard => crate::clipboard::copy(&rows),
+        _ => crate::clipboard::copy_files(&files_of(kind, &rows)),
+    };
+    crate::trace!("panel copied {} rows, {}", rows.len(), done);
+    if done {
+        crate::close_wheel();
+        let title = if rows.len() == 1 { "Copied".to_string() } else { format!("{} items copied", rows.len()) };
+        popup::show_message(&cfg, "", &title, "Paste with Ctrl+V anywhere.");
+    }
+}
+
 /// Carries out the chosen row. The wheel closes first so the previous window is back in front.
 fn activate(idx: usize, ctrl: bool) {
     let Some((kind, query)) = with_live(|l| (l.kind, l.query.clone())) else { return };
@@ -754,9 +994,9 @@ fn activate(idx: usize, ctrl: bool) {
             crate::search::activate(idx, ctrl);
         }
         Kind::Clipboard => {
-            let prev = wheel::previous_window();
+            let rows = chosen(idx);
             crate::close_wheel();
-            crate::clipboard::paste(idx, prev);
+            crate::clipboard::paste(&rows);
         }
         Kind::Switch => {
             crate::close_wheel();
@@ -775,13 +1015,28 @@ fn activate(idx: usize, ctrl: bool) {
             refresh_open();
             crate::schedule_panel_refresh();
         }
-        Kind::Shelf => {
+        Kind::Shelf | Kind::Downloads => {
+            const AT_ONCE: usize = 10;
+            let files = files_of(kind, &chosen(idx));
             crate::close_wheel();
-            crate::shelf::open(idx);
+            for f in files.iter().take(AT_ONCE) {
+                crate::launch::open(f, "");
+            }
         }
-        Kind::Downloads => {
+        Kind::Usage | Kind::Stats => {
+            let t = crate::sysinfo::target(idx);
+            if !t.is_empty() {
+                crate::close_wheel();
+                crate::launch::open(&t, "");
+            }
+        }
+        Kind::Passwords => use_password(idx, ctrl),
+        Kind::Customize => {
+            let title = with_live(|l| l.content.rows.get(idx).map(|r| r.title.clone())).flatten().unwrap_or_default();
             crate::close_wheel();
-            crate::downloads::open(idx);
+            if !title.is_empty() && crate::style::activate(&title) {
+                crate::open_settings("icons");
+            }
         }
         Kind::Folders => {
             let target = crate::app::with(|a| a.cfg.folders.get(idx).map(|p| p.target.clone())).flatten();
@@ -797,6 +1052,28 @@ fn activate(idx: usize, ctrl: bool) {
         }
         Kind::Voice => voice_click(idx),
         Kind::Create => create_item(idx, &query),
+    }
+}
+
+fn use_password(idx: usize, type_it: bool) {
+    let entry = crate::passwords::entry(idx);
+    let empty = with_live(|l| l.content.rows.is_empty()).unwrap_or(true);
+    if empty {
+        return;
+    }
+    let prev = wheel::previous_window();
+    crate::close_wheel();
+    let Some(e) = entry else {
+        crate::open_settings("passwords");
+        return;
+    };
+    let Some(cfg) = crate::app::with(|a| a.cfg.clone()) else { return };
+    if !crate::clipboard::copy_secret(&e.secret) {
+        popup::show_message(&cfg, "", "Could not copy", "Another program is using the clipboard.");
+    } else if type_it {
+        crate::clipboard::send_paste(prev);
+    } else {
+        popup::show_message(&cfg, "", &format!("{} copied", e.name), &format!("Cleared in {} seconds.", crate::clipboard::SECRET_SECONDS));
     }
 }
 
@@ -830,11 +1107,10 @@ fn voice_click(idx: usize) {
 }
 
 fn create_item(idx: usize, typed: &str) {
-    let cfg = crate::app::with(|a| a.cfg.clone());
     match crate::create::make(idx, typed) {
         Ok(path) => {
             crate::close_wheel();
-            crate::create::reveal(&path);
+            crate::create::reveal(path, typed.trim().is_empty());
         }
         Err(e) => {
             with_live(|l| {
@@ -842,7 +1118,6 @@ fn create_item(idx: usize, typed: &str) {
                 l.content.footer_error = true;
                 render(l);
             });
-            let _ = cfg;
         }
     }
 }
@@ -896,6 +1171,17 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
         (c, "")
     } else if kind == "voice" {
         (crate::voice::content(), "")
+    } else if kind == "usage" {
+        let _ = crate::sysinfo::usage();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        (crate::sysinfo::usage(), "")
+    } else if kind == "stats" {
+        (crate::sysinfo::stats(), "")
+    } else if kind == "customize" {
+        let mut c = crate::style::content();
+        c.meta = "Project files".into();
+        c.rows.splice(0..0, nonet_core::customize::COLORS.iter().map(|x| Row { icon: IconSpec::Swatch(x.rgb), title: x.name.into(), sub: String::new(), right: String::new(), removable: false }));
+        (c, "")
     } else if kind == "create" {
         (crate::create::content(""), "")
     } else if kind == "downloads" {
@@ -944,6 +1230,7 @@ pub fn preview(path: &str, kind: &str, pal: nonet_core::theme::Palette, scale: f
     let (lw, lh) = (cw + MARGIN * 2.0, ch + MARGIN * 2.0);
     render_png(&g, lw, lh, path, |c| {
         c.fill_rect((0.0, 0.0, lw, lh), Rgba::solid(if pal.dark { 0x202024 } else { 0xD6D6DA }));
-        paint(c, &ct, query, cw, ch, sel, 0);
+        let picked: &[usize] = if kind == "clipboard" { &[1, 2] } else { &[] };
+        paint(c, &ct, query, (cw, ch), &Marks { sel, top: 0, picked, multi: matches!(kind, "clipboard" | "downloads" | "shelf"), hint: None });
     })
 }

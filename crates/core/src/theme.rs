@@ -182,9 +182,11 @@ pub struct Feature {
     pub hint: &'static str,
 }
 
+/// Slices on one page of the wheel, and the most features over all pages.
 pub const SLOTS: usize = 8;
+pub const MAX_SLOTS: usize = SLOTS * 2;
 
-pub const FEATURES: [Feature; 12] = [
+pub const FEATURES: [Feature; 16] = [
     Feature { id: "search", name: "Search", hint: "Files and recents" },
     Feature { id: "switch", name: "Switch", hint: "Jump to a window" },
     Feature { id: "clipboard", name: "Clipboard", hint: "Recent copies" },
@@ -197,19 +199,30 @@ pub const FEATURES: [Feature; 12] = [
     Feature { id: "folders", name: "Folders", hint: "Pinned folders" },
     Feature { id: "voice", name: "Voice memo", hint: "Record a memo" },
     Feature { id: "create", name: "Create", hint: "New folder or file" },
+    Feature { id: "usage", name: "Usage", hint: "CPU and memory" },
+    Feature { id: "stats", name: "Stats", hint: "Time and network" },
+    Feature { id: "passwords", name: "Passwords", hint: "Copy one quickly" },
+    Feature { id: "customize", name: "Customize", hint: "Folders and icons" },
 ];
 
-pub const DEFAULT_SLOTS: [&str; SLOTS] = ["search", "switch", "clipboard", "screenshot", "apps", "media", "shelf", "note"];
+/// The first eight are the page the wheel opens on.
+pub const DEFAULT_SLOTS: [&str; MAX_SLOTS] = [
+    "search", "switch", "clipboard", "screenshot", "apps", "media", "shelf", "note", "downloads", "create", "folders", "voice", "usage", "stats", "passwords",
+    "customize",
+];
+
+/// Features added after the wheel got a second page. An older config gets them once.
+pub const ADDED_IN_2: [&str; 4] = ["usage", "stats", "passwords", "customize"];
 
 pub fn feature(id: &str) -> Option<&'static Feature> {
     FEATURES.iter().find(|f| f.id == id)
 }
 
-/// Keeps known ids once each, in order, up to `SLOTS`. Nothing left means the defaults.
+/// Keeps known ids once each, in order, up to `MAX_SLOTS`. Nothing left means the defaults.
 pub fn normalize_slots(list: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for id in list {
-        if feature(id).is_some() && !out.iter().any(|o| o == id) && out.len() < SLOTS {
+        if feature(id).is_some() && !out.iter().any(|o| o == id) && out.len() < MAX_SLOTS {
             out.push(id.clone());
         }
     }
@@ -237,9 +250,9 @@ mod tests {
     fn slots_are_cleaned_up() {
         let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(normalize_slots(&l(&["apps", "nope", "apps", "note"])), l(&["apps", "note"]));
-        assert_eq!(normalize_slots(&l(&[])).len(), SLOTS);
+        assert_eq!(normalize_slots(&l(&[])).len(), MAX_SLOTS);
         let many: Vec<String> = FEATURES.iter().map(|f| f.id.to_string()).collect();
-        assert_eq!(normalize_slots(&many).len(), SLOTS);
+        assert_eq!(normalize_slots(&many).len(), MAX_SLOTS);
     }
 
     #[test]

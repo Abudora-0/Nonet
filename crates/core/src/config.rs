@@ -73,8 +73,11 @@ pub struct Wheel {
     /// Three-finger tap on a precision touchpad opens the wheel.
     pub touchpad_tap: bool,
     pub excluded_apps: Vec<String>,
-    /// Feature ids on the wheel, clockwise from the top (at most 8).
+    /// Feature ids on the wheel, clockwise from the top, eight to a page.
     pub slots: Vec<String>,
+    /// Which set of features `slots` was written for. Missing in files from before the second page.
+    #[serde(default)]
+    pub version: u32,
     /// Opened by hold: releasing over a slice selects it.
     pub hold_release_selects: bool,
     /// Opened by hotkey: a click selects.
@@ -189,6 +192,7 @@ impl Default for Wheel {
             touchpad_tap: true,
             excluded_apps: Vec::new(),
             slots: crate::theme::DEFAULT_SLOTS.iter().map(|s| s.to_string()).collect(),
+            version: 2,
             hold_release_selects: true,
             hotkey_click_selects: true,
             codes_run_on: "release".into(),
@@ -219,7 +223,13 @@ impl Default for Appearance {
 impl Config {
     pub fn load_from(path: &Path) -> Config {
         match fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text),
+            Ok(text) => {
+                // Keep a file that cannot be read, or the next save would wipe it.
+                if toml::from_str::<Config>(&text).is_err() {
+                    let _ = fs::copy(path, path.with_extension("broken.toml"));
+                }
+                Self::parse(&text)
+            }
             Err(_) => Config::default(),
         }
     }
@@ -235,6 +245,12 @@ impl Config {
         cfg.numpad.hold_ms = cfg.numpad.hold_ms.clamp(50, 600);
         cfg.numpad.wait_ms = cfg.numpad.wait_ms.clamp(300, 2000);
         cfg.appearance.theme = crate::theme::normalize(&cfg.appearance.theme).into();
+        if cfg.wheel.version < 2 {
+            if !cfg.wheel.slots.is_empty() {
+                cfg.wheel.slots.extend(crate::theme::ADDED_IN_2.iter().map(|s| s.to_string()));
+            }
+            cfg.wheel.version = 2;
+        }
         cfg.wheel.slots = crate::theme::normalize_slots(&cfg.wheel.slots);
         cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
         cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
@@ -297,6 +313,15 @@ mod tests {
         let c = Config::parse("this is = not [valid");
         assert!(c.shortcuts.is_empty());
         assert!(c.numpad.enabled);
+    }
+
+    #[test]
+    fn older_wheels_get_the_new_features_once() {
+        let c = Config::parse("[wheel]\nslots = ['apps', 'note']");
+        assert_eq!(c.wheel.slots, ["apps", "note", "usage", "stats", "passwords", "customize"]);
+        let mut c = c;
+        c.wheel.slots.truncate(1);
+        assert_eq!(Config::parse(&c.to_toml()).wheel.slots, ["apps"]);
     }
 
     #[test]

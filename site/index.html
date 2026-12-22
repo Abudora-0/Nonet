@@ -182,8 +182,8 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   <div class="wrap split">
     <div>
       <p class="eyebrow">The wheel</p>
-      <h2 style="margin-top:12px">Eight slices, always in the same place.</h2>
-      <p class="muted" style="margin-top:16px">Search sits at the top and the rest run clockwise. The positions never change, so after a week you stop reading the wheel and just flick the mouse.</p>
+      <h2 style="margin-top:12px">Eight slices to a page, always in the same place.</h2>
+      <p class="muted" style="margin-top:16px">Search sits at the top and the rest run clockwise. The positions never change, so after a week you stop reading the wheel and just flick the mouse. Scroll over it for a second page.</p>
       <ol class="steps" style="margin-top:28px">
         <li><div><b>Hold the middle mouse button</b><span class="muted">The wheel opens after 200 ms by default. A quick middle click still goes to the app as usual.</span></div></li>
         <li><div><b>Move toward a slice and let go</b><span class="muted">Releasing over a slice picks it. Releasing in the middle cancels.</span></div></li>
@@ -216,7 +216,7 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   <div class="wrap">
     <div class="head">
       <p class="eyebrow">What is on the wheel</p>
-      <h2 style="margin-top:12px">Twelve things to reach for, eight on the wheel at a time.</h2>
+      <h2 style="margin-top:12px">Sixteen things to reach for, on two pages of the wheel.</h2>
     </div>
     <div class="cards" id="cards"></div>
   </div>
@@ -405,10 +405,14 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
   window.addEventListener("resize", function () { if (!down) { place(stage.clientWidth * .5, stage.clientHeight * .36); } });
 
   var EXTRA = [
-    { n: "Downloads", p: "M12 4v10M8 10.5l4 4 4-4M5 19h14", d: "The latest files you downloaded, wherever they were saved. Click to open, or drag one out into a folder to move it." },
-    { n: "Voice memo", p: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM6 11a6 6 0 0 0 12 0M12 17v4", d: "Record a memo from the microphone and play it back later. Recording continues after the wheel closes." },
-    { n: "Create", p: "M12 5v14M5 12h14", d: "A new folder, text file or Markdown file in the folder you were just in, without the right click. Add your own file types too." },
-    { n: "Folders", p: "M3 7h7l2 2h9v10H3zM3 11h18", d: "Your pinned folders, one click away. Swap any feature in or out on the Features page." }
+    { n: "Downloads", p: "M12 4v10M8 10.5l4 4 4-4M5 19h14", d: "The latest files you downloaded, of any size and wherever they were saved. Drag one or several out into a folder." },
+    { n: "Voice memo", p: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM6 11a6 6 0 0 0 12 0M12 17v4", d: "Record a memo from the microphone. A small card shows the time and level, and lets you pause, discard or save." },
+    { n: "Create", p: "M12 5v14M5 12h14", d: "A new folder or file right in the window you are working in. Ready-made templates for Word, Excel, Python and more." },
+    { n: "Folders", p: "M3 7h7l2 2h9v10H3zM3 11h18", d: "Your pinned folders, one click away. Swap any feature in or out on the Features page." },
+    { n: "Usage", p: "M4 17a8.5 8.5 0 1 1 16 0M12 15l4-5", d: "Processor, memory, disks and the programs that use the most, updated live while it is open." },
+    { n: "Stats", p: "M4 20h16M7 16v-5M12 16V6M17 16v-8", d: "Screen time today, your network and its speed, battery and more. Counted on this PC and kept there." },
+    { n: "Passwords", p: "M4 15a4 4 0 1 0 8 0a4 4 0 1 0-8 0ZM11 12l9-9M16 7l3 3", d: "The few passwords you type all the time. One click copies, and the clipboard is cleared after 30 seconds." },
+    { n: "Customize", p: "M4 5h13v5H4zM17 7h3v6h-8v3M10 16h4v5h-4z", d: "Give folders and app icons a color or your own picture, and put the original back whenever you like." }
   ];
   var cards = document.getElementById("cards");
   SLICES.concat(EXTRA).forEach(function (sl) {

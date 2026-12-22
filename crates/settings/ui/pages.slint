@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Icon, NSwitch, QuietButton, PrimaryButton, LinkButton, IconButton, Field, SettingRow, Tile } from "widgets.slint";
+import { Icon, NSwitch, QuietButton, PrimaryButton, LinkButton, IconButton, Field, SettingRow, Tile, NScroll } from "widgets.slint";
 
 export struct ThemeCard {
     name: string,
@@ -22,6 +22,22 @@ export struct FeatureRow {
     on: bool,
     // Position among the features that are on, or -1.
     slot: int,
+}
+
+export struct TemplateRow {
+    name: string,
+    file: string,
+    added: bool,
+}
+
+export struct Swatch {
+    name: string,
+    tint: color,
+}
+
+export struct SecretRow {
+    name: string,
+    user: string,
 }
 
 export struct PinRow {
@@ -62,10 +78,38 @@ export global Settings {
     in property <[PinRow]> create-items;
     in-out property <string> create-name;
     in-out property <string> create-file;
-    in-out property <string> create-template;
     in property <string> create-status;
     callback add-create;
     callback remove-create(int);
+    in property <[TemplateRow]> templates;
+    callback toggle-template(int);
+
+    // Icons page
+    in property <[PinRow]> icon-rows;
+    in property <int> icon-current: -1;
+    in property <string> icon-name;
+    in property <bool> icon-changed;
+    in property <string> icon-status;
+    in property <bool> icon-failed;
+    in property <[Swatch]> swatches;
+    callback icon-pick(int);
+    callback icon-color(int);
+
+    // Passwords page
+    in property <[SecretRow]> secrets;
+    in property <int> secret-editing: -1;
+    in property <string> secret-status;
+    in property <bool> secret-failed;
+    in-out property <string> secret-name;
+    in-out property <string> secret-user;
+    in-out property <string> secret-value;
+    in-out property <bool> secret-shown;
+    callback secret-save;
+    callback secret-cancel;
+    callback secret-edit(int);
+    callback secret-remove(int);
+
+    callback page-opened(int);
     in property <[PinRow]> folders;
     callback feature-toggle(int);
     callback feature-move(int, int);
@@ -98,25 +142,6 @@ export global Settings {
     callback remove-excluded(int);
     callback remove-pinned(int);
     callback hotkey-key(string, bool, bool, bool, bool);
-}
-
-// A scrolling area with a thin scrollbar drawn in the app colors.
-component NScroll inherits Rectangle {
-    clip: true;
-    flick := Flickable {
-        width: parent.width - 10px;
-        height: parent.height;
-        @children
-    }
-    Rectangle {
-        visible: flick.content-height > root.height;
-        x: root.width - 6px;
-        width: 4px;
-        border-radius: 2px;
-        background: Theme.secondary.with-alpha(0.45);
-        height: max(28px, root.height * root.height / max(flick.content-height, 1px));
-        y: (root.height - self.height) * (-flick.content-y) / max(flick.content-height - root.height, 1px);
-    }
 }
 
 component PageTitle inherits VerticalLayout {
@@ -350,6 +375,9 @@ export component WheelPage inherits VerticalLayout {
                         }
                     }
                     Rectangle { height: 8px; }
+                    Section { text: "Pages"; }
+                    Note { text: "With more than eight features on, the wheel has a second page. Scroll over the wheel or click its centre to turn it."; }
+                    Rectangle { height: 8px; }
                     Section { text: "Typing a code on the wheel"; }
                     SettingRow {
                         title: "Run the code";
@@ -410,7 +438,7 @@ export component ClipboardPage inherits VerticalLayout {
 }
 
 export component FeaturesPage inherits VerticalLayout {
-    PageTitle { title: "Features"; sub: "The wheel holds eight. Choose which ones, and in what order, clockwise from the top."; }
+    PageTitle { title: "Features"; sub: "Eight fit on a page of the wheel, clockwise from the top. Slots 9 to 16 are its second page."; }
     NScroll {
         vertical-stretch: 1;
         VerticalLayout {
@@ -484,51 +512,6 @@ export component FeaturesPage inherits VerticalLayout {
             HorizontalLayout {
                 alignment: start;
                 QuietButton { width: 160px; text: "Pin a folder"; clicked => { Settings.act("add-folder"); } }
-            }
-            Rectangle { height: 8px; }
-            Section { text: "Create slice"; }
-            Text {
-                text: "Your own files, next to Folder and Text document. Pick a row in Create and it is made in the folder you came from.";
-                font-size: 13px;
-                color: Theme.secondary;
-                wrap: word-wrap;
-            }
-            for p[i] in Settings.create-items: SettingRow {
-                title: p.name;
-                help: p.target;
-                HorizontalLayout {
-                    alignment: end;
-                    IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-create(i); } }
-                }
-            }
-            Rectangle {
-                background: Theme.card;
-                border-radius: 6px;
-                border-width: 1px;
-                border-color: Theme.border;
-                height: 150px;
-                VerticalLayout {
-                    padding: 14px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Field { text <=> Settings.create-name; placeholder: "Name in the list, for example Python script"; }
-                        Field { text <=> Settings.create-file; placeholder: "File name, for example main.py"; }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Field { text <=> Settings.create-template; placeholder: "Start from this file (optional)"; }
-                        QuietButton { width: 90px; text: "Browse"; clicked => { Settings.act("pick-create-template"); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        alignment: start;
-                        PrimaryButton { width: 120px; text: "Add item"; clicked => { Settings.add-create(); } }
-                        Text { text: Settings.create-status; font-size: 13px; color: Theme.secondary; vertical-alignment: center; }
-                    }
-                }
             }
             Rectangle { height: 8px; }
             Section { text: "Where things are saved"; }
@@ -683,6 +666,202 @@ export component AppearancePage inherits VerticalLayout {
                 title: "Liquid glass";
                 help: "A frosted, see-through wheel and pop-ups. The screen behind is blurred once when they open, so nothing runs while idle.";
                 NSwitch { checked <=> Settings.glass; toggled(v) => { Settings.set-bool("glass", v); } }
+            }
+        }
+    }
+}
+
+export component CreatePage inherits VerticalLayout {
+    PageTitle { title: "Create"; sub: "What the Create panel can make, next to Folder, Text document and Markdown file."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            Section { text: "Ready to use"; }
+            Text {
+                text: "Click one to add it, click again to take it out.";
+                font-size: 13px;
+                color: Theme.secondary;
+            }
+            grid := Rectangle {
+                property <int> columns: max(2, floor(self.width / 200px));
+                property <length> cell: self.width / self.columns;
+                height: ceil(Settings.templates.length / self.columns) * 64px;
+                for t[i] in Settings.templates: Rectangle {
+                    x: mod(i, grid.columns) * grid.cell;
+                    y: floor(i / grid.columns) * 64px;
+                    width: grid.cell - 8px;
+                    height: 56px;
+                    border-radius: 6px;
+                    background: t.added ? Theme.tint : tta.has-hover ? Theme.hover : Theme.card;
+                    border-width: 1px;
+                    border-color: t.added ? Theme.accent : Theme.border;
+                    Text { x: 14px; y: 9px; width: parent.width - 50px; text: t.name; font-size: 14px; color: Theme.text; overflow: elide; }
+                    Text { x: 14px; y: 30px; width: parent.width - 50px; text: t.file; font-size: 12px; color: Theme.secondary; overflow: elide; }
+                    Icon {
+                        x: parent.width - 32px;
+                        y: 19px;
+                        d: t.added ? "M6 12.5l4 4 8-9" : "M12 6v12M6 12h12";
+                        tint: t.added ? Theme.accent : Theme.secondary;
+                    }
+                    tta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Settings.toggle-template(i); }
+                    }
+                }
+            }
+            Rectangle { height: 8px; }
+            Section { text: "Your own"; }
+            SettingRow {
+                title: "Use a file I have";
+                help: "Pick any file, such as a letter or a report. New ones start as a copy of it.";
+                QuietButton { width: 130px; text: "Choose a file"; clicked => { Settings.act("pick-create-file"); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> Settings.create-file; placeholder: "Or type a file name for an empty file, for example todo.txt"; accepted => { Settings.add-create(); } }
+                QuietButton { width: 90px; text: "Add"; clicked => { Settings.add-create(); } }
+            }
+            if Settings.create-status != "": Text { text: Settings.create-status; font-size: 13px; color: Theme.secondary; wrap: word-wrap; }
+            if Settings.create-items.length > 0: Rectangle { height: 8px; }
+            if Settings.create-items.length > 0: Section { text: "In the panel now"; }
+            for p[i] in Settings.create-items: SettingRow {
+                title: p.name;
+                help: p.target;
+                IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.remove-create(i); } }
+            }
+        }
+    }
+}
+
+export component IconsPage inherits VerticalLayout {
+    PageTitle { title: "Icons"; sub: "Give apps and folders a new color or your own picture. The original can always come back."; }
+    Rectangle {
+        background: Theme.card;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border;
+        height: 128px;
+        if Settings.icon-current < 0: Text {
+            text: Settings.icon-status != "" ? Settings.icon-status : "Pick an app below, or choose a folder.";
+            font-size: 14px;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if Settings.icon-current >= 0: Rectangle {
+            Text { x: 16px; y: 12px; width: parent.width - 32px; text: Settings.icon-name; font-size: 15px; font-weight: 600; color: Theme.text; overflow: elide; }
+            for s[i] in Settings.swatches: Rectangle {
+                x: 16px + i * 38px;
+                y: 42px;
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: s.tint;
+                border-width: sta.has-hover ? 2px : 0px;
+                border-color: Theme.text;
+                sta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Settings.icon-color(i); }
+                }
+            }
+            HorizontalLayout {
+                x: 16px;
+                y: 82px;
+                width: parent.width - 32px;
+                height: 34px;
+                spacing: 8px;
+                alignment: start;
+                QuietButton { width: 140px; text: "Use a picture"; clicked => { Settings.act("icon-picture"); } }
+                if Settings.icon-changed: QuietButton { width: 170px; text: "Put the original back"; clicked => { Settings.act("icon-restore"); } }
+                Text { text: Settings.icon-status; font-size: 13px; color: Settings.icon-failed ? Theme.error : Theme.secondary; vertical-alignment: center; }
+            }
+        }
+    }
+    Rectangle { height: 12px; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        QuietButton { width: 160px; text: "Choose a folder"; clicked => { Settings.act("icon-folder"); } }
+        Text { text: "Faster: select a folder in Explorer and open Customize on the wheel."; font-size: 13px; color: Theme.secondary; vertical-alignment: center; }
+    }
+    Rectangle { height: 12px; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            tiles := Rectangle {
+                property <int> columns: max(3, floor(self.width / 116px));
+                property <length> cell: self.width / self.columns;
+                height: ceil(Settings.icon-rows.length / self.columns) * 108px;
+                for a[i] in Settings.icon-rows: Rectangle {
+                    x: mod(i, tiles.columns) * tiles.cell;
+                    y: floor(i / tiles.columns) * 108px;
+                    width: tiles.cell - 8px;
+                    height: 100px;
+                    border-radius: 8px;
+                    background: i == Settings.icon-current ? Theme.tint : ata.has-hover ? Theme.hover : transparent;
+                    border-width: i == Settings.icon-current ? 1px : 0px;
+                    border-color: Theme.accent;
+                    Tile { x: (parent.width - 40px) / 2; y: 12px; size: 40px; letter: a.letter; tint: a.tint; icon: a.icon; has-icon: a.has-icon; }
+                    Text { x: 6px; y: 58px; width: parent.width - 12px; text: a.name; font-size: 12px; color: Theme.text; overflow: elide; horizontal-alignment: center; }
+                    Text { x: 6px; y: 76px; width: parent.width - 12px; text: a.target; font-size: 11px; color: Theme.secondary; overflow: elide; horizontal-alignment: center; }
+                    ata := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Settings.icon-pick(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PasswordsPage inherits VerticalLayout {
+    PageTitle { title: "Passwords"; sub: "The few you type all the time, ready to copy from the wheel."; }
+    NScroll {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            padding-right: 4px;
+            alignment: start;
+            Note { text: "Saved on this PC only, locked to your Windows account. Programs you run could still read them, so keep your bank and main email passwords in a full password manager."; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: 108px;
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field { text <=> Settings.secret-name; placeholder: "Name, for example Wi-Fi"; }
+                        Field { text <=> Settings.secret-user; placeholder: "User name (optional)"; }
+                        Field { text <=> Settings.secret-value; placeholder: "Password"; secret: !Settings.secret-shown; accepted => { Settings.secret-save(); } }
+                        QuietButton { width: 70px; text: Settings.secret-shown ? "Hide" : "Show"; clicked => { Settings.secret-shown = !Settings.secret-shown; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        PrimaryButton { width: 130px; text: Settings.secret-editing >= 0 ? "Save changes" : "Add"; clicked => { Settings.secret-save(); } }
+                        if Settings.secret-editing >= 0: QuietButton { width: 90px; text: "Cancel"; clicked => { Settings.secret-cancel(); } }
+                        Text { text: Settings.secret-status; font-size: 13px; color: Settings.secret-failed ? Theme.error : Theme.secondary; vertical-alignment: center; }
+                    }
+                }
+            }
+            for s[i] in Settings.secrets: SettingRow {
+                title: s.name;
+                help: s.user;
+                HorizontalLayout {
+                    spacing: 4px;
+                    IconButton { d: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"; clicked => { Settings.secret-edit(i); } }
+                    IconButton { d: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"; clicked => { Settings.secret-remove(i); } }
+                }
             }
         }
     }

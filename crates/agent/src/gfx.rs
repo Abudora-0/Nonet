@@ -751,9 +751,13 @@ impl Surface {
 
     /// Shows the pixels in `hwnd` at screen position (x, y).
     pub fn present(&self, hwnd: HWND, x: i32, y: i32) {
+        self.present_faded(hwnd, x, y, 1.0);
+    }
+
+    pub fn present_faded(&self, hwnd: HWND, x: i32, y: i32, alpha: f32) {
         unsafe {
             let screen = GetDC(None);
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
             let _ = UpdateLayeredWindow(
                 hwnd,
                 Some(screen),

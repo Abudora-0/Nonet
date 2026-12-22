@@ -37,14 +37,33 @@ public static class In {
   [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, Proc p, IntPtr mod, uint tid);
   [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
   [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
-  public static bool PassLeft; static Proc k1, k2; public static System.Text.StringBuilder Seen = new System.Text.StringBuilder();
+  public static volatile bool PassLeft, PassMiddle; static Proc k1, k2; static readonly System.Text.StringBuilder log = new System.Text.StringBuilder();
+  static void Note(string s) { lock (log) log.Append(s); }
+  public static string Seen { get { lock (log) return log.ToString(); } }
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public int x, y; }
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  // Mouse and keyboard use by a person during a test. It can move the pointer off a target, so a failure with it needs a rerun.
+  public static int Real;
   public static void InstallSinks() {
-    k1 = (code, wp, lp) => { if (code == 0) { int msg = wp.ToInt32(); if (msg == 0x100 || msg == 0x104) { int vk = Marshal.ReadInt32(lp); Seen.Append("K" + vk.ToString("X") + " "); } int v = Marshal.ReadInt32(lp); if (v == 0xA4 || v == 0xC0 || v == 0xA2 || v == 0x11) return CallNextHookEx(IntPtr.Zero, code, wp, lp); return (IntPtr)1; } return CallNextHookEx(IntPtr.Zero, code, wp, lp); };
-    k2 = (code, wp, lp) => { if (code == 0) { int msg = wp.ToInt32(); if (msg == 0x207 || msg == 0x208) Seen.Append(msg == 0x207 ? "MD " : "MU "); if (msg == 0x201) Seen.Append("LD "); if (msg == 0x202) Seen.Append("LU "); if (PassLeft && (msg == 0x201 || msg == 0x202)) return CallNextHookEx(IntPtr.Zero, code, wp, lp); if (msg != 0x200) return (IntPtr)1; } return CallNextHookEx(IntPtr.Zero, code, wp, lp); };
-    SetWindowsHookEx(13, k1, GetModuleHandle(null), 0);
-    SetWindowsHookEx(14, k2, GetModuleHandle(null), 0);
+    k1 = (code, wp, lp) => { if (code == 0) { if ((Marshal.ReadInt32(lp, 8) & 0x10) == 0) Real++; int msg = wp.ToInt32(); if (msg == 0x100 || msg == 0x104) { int vk = Marshal.ReadInt32(lp); Note("K" + vk.ToString("X") + " "); } int v = Marshal.ReadInt32(lp); if (v == 0xA4 || v == 0xC0 || v == 0xA2 || v == 0x11) return CallNextHookEx(IntPtr.Zero, code, wp, lp); return (IntPtr)1; } return CallNextHookEx(IntPtr.Zero, code, wp, lp); };
+    k2 = (code, wp, lp) => { if (code == 0) { if ((Marshal.ReadInt32(lp, 12) & 1) == 0) Real++; int msg = wp.ToInt32(); if (msg == 0x207 || msg == 0x208) Note(msg == 0x207 ? "MD " : "MU "); if (msg == 0x201) Note("LD "); if (msg == 0x202) Note("LU "); if ((msg == 0x202 && GetAsyncKeyState(1) < 0) || (msg == 0x208 && GetAsyncKeyState(4) < 0)) return CallNextHookEx(IntPtr.Zero, code, wp, lp); if ((PassLeft && (msg == 0x201 || msg == 0x202)) || (PassMiddle && (msg == 0x207 || msg == 0x208))) return CallNextHookEx(IntPtr.Zero, code, wp, lp); if (msg != 0x200) return (IntPtr)1; } return CallNextHookEx(IntPtr.Zero, code, wp, lp); };
+    // On a thread of their own: a thread that sends input cannot answer its own hooks in time, and Windows then drops the click.
+    var ready = new System.Threading.ManualResetEvent(false);
+    var t = new System.Threading.Thread(() => {
+      SetWindowsHookEx(13, k1, GetModuleHandle(null), 0);
+      SetWindowsHookEx(14, k2, GetModuleHandle(null), 0);
+      ready.Set(); MSG g; while (GetMessage(out g, IntPtr.Zero, 0, 0) > 0) { }
+    });
+    t.IsBackground = true; t.Start(); ready.WaitOne();
   }
-  public static string Take() { var s = Seen.ToString(); Seen.Clear(); return s; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  // Leaves no button held down for the person using the PC.
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  public static bool Held(int vk) { return GetAsyncKeyState(vk) < 0; }
+  public static void ReleaseButtons() { if (Held(1)) Mouse(4); if (Held(4)) Mouse(0x40); }
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
+  public static string Take() { lock (log) { var s = log.ToString(); log.Clear(); return s; } }
 }
 "@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
 [In]::SetProcessDPIAware() | Out-Null   # work in physical pixels like the agent
