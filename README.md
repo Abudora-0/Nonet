@@ -49,6 +49,10 @@ The [website](https://nonet-psi.vercel.app) has a working demo of the wheel and 
 
 ## How it works
 
+<p align="center">
+  <img src="assets/how-it-works.svg" alt="Holding the middle mouse button opens a wheel of eight tools. Tapping 0 on the numpad and typing a short code runs a shortcut.">
+</p>
+
 ### The wheel
 
 Hold the middle mouse button for 200 ms and the wheel opens. Move toward a slice and release to pick it. Release in the middle to cancel. A quick middle click still reaches the app under the pointer.

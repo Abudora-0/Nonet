@@ -39,6 +39,10 @@ Nonet ofrece tres formas rápidas de abrir cosas y es ligero incluso en un port�
 
 ## Cómo funciona
 
+<p align="center">
+  <img src="../../assets/how-it-works.svg" alt="Nonet: Cómo funciona">
+</p>
+
 1. Un programa pequeño vigila el botón central y el teclado numérico.
 2. La rueda aparece a los 200 ms. Suelta sobre una porción para elegirla.
 3. Un clic central rápido sigue llegando a la aplicación.

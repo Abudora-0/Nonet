@@ -39,6 +39,10 @@ Nonet oferece três jeitos rápidos de abrir coisas e continua leve até em um n
 
 ## Como funciona
 
+<p align="center">
+  <img src="../../assets/how-it-works.svg" alt="Nonet: Como funciona">
+</p>
+
 1. Um programa pequeno observa o botão do meio e o teclado numérico.
 2. A roda abre após 200 ms. Solte sobre uma fatia para escolher.
 3. Um clique rápido do meio continua chegando ao aplicativo.

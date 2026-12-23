@@ -39,6 +39,10 @@ Nonet donne trois façons rapides d'ouvrir ce qu'il vous faut et reste léger, m
 
 ## Comment ça marche
 
+<p align="center">
+  <img src="../../assets/how-it-works.svg" alt="Nonet: Comment ça marche">
+</p>
+
 1. Un petit programme surveille le bouton central et le pavé numérique.
 2. La roue s'ouvre après 200 ms. Relâchez sur une part pour la choisir.
 3. Un clic central rapide arrive toujours à l'application.
