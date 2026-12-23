@@ -11,7 +11,8 @@
 
 <p align="center">
   <a href="https://nonet-psi.vercel.app">Website</a> ·
-  <a href="#install">Install</a> ·
+  <a href="https://nonet-psi.vercel.app/download">Download</a> ·
+  <a href="https://nonet-psi.vercel.app/docs">Docs</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#measured">Numbers</a>
 </p>
@@ -24,11 +25,22 @@
   <img alt="No network calls" src="https://img.shields.io/badge/network-none-5B3FC4">
 </p>
 
+<p align="center">
+  <b>English</b> |
+  <a href="docs/i18n/README.ur.md">اردو</a> |
+  <a href="docs/i18n/README.hi.md">हिन्दी</a> |
+  <a href="docs/i18n/README.es.md">Español</a> |
+  <a href="docs/i18n/README.zh-CN.md">简体中文</a> |
+  <a href="docs/i18n/README.ar.md">العربية</a> |
+  <a href="docs/i18n/README.fr.md">Français</a> |
+  <a href="docs/i18n/README.pt-BR.md">Português</a>
+</p>
+
 Nonet is a small Windows utility with three ways to open things. Hold the middle mouse button and a wheel appears under the pointer. Tap 0 on the numpad and type a short code to open an app, a folder, a file or a website. Or press numpad / to search every file on the PC.
 
 It is meant to feel like part of Windows and to run well on a budget laptop. The agent that does the work uses about 6 MB of memory while idle and no measurable CPU.
 
-The landing page, with a working demo of the wheel and the numpad, is at [nonet-psi.vercel.app](https://nonet-psi.vercel.app).
+The [website](https://nonet-psi.vercel.app) has a working demo of the wheel and the numpad.
 
 <p align="center">
   <img src="assets/screens/wheel-light.png" alt="The Nonet wheel in light mode" width="320">
@@ -87,7 +99,7 @@ Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders unde
 
 ## Install
 
-Download `Nonet-0.1.4-setup.exe` from the [latest release](https://github.com/Abudora-0/Nonet/releases/latest) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+[Download `Nonet-0.1.4-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
@@ -145,6 +157,10 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 The Appearance page has twelve themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
 
 The end-to-end scripts in `tools` drive the real hooks with injected input and need an unlocked desktop, for example `powershell -STA -File tools\test-wheel.ps1`.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send one, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. Please report security problems the way [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
