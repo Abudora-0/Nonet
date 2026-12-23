@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nonet docs</title>
+  <meta name="description" content="How to use Nonet: the wheel, numpad codes, file search, settings and fixes for common problems." />
+  <link rel="icon" href="/img/nonet.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css" />
+  <script src="/theme.js"></script>
+</head>
+<body class="docs-page">
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="/"><img src="/img/nonet.svg" alt="">Nonet</a>
+    <nav aria-label="Sections">
+      <a href="/#wheel-section">Wheel</a>
+      <a href="/#numpad">Numpad</a>
+      <a href="/#slices">Slices</a>
+      <a href="/#numbers">Numbers</a>
+      <a href="/#privacy">Privacy</a>
+      <a class="keep" href="/docs" aria-current="page">Docs</a>
+      <a href="https://github.com/Abudora-0/Nonet">GitHub</a>
+    </nav>
+    <span class="spacer"></span>
+    <button class="btn icon-btn" id="theme" aria-label="Toggle light and dark theme" title="Toggle theme">
+      <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18ZM12 3v18"/></svg>
+    </button>
+    <a class="btn primary" href="/download">Download</a>
+  </div>
+</header>
+
+<main class="docs">
+  <nav class="docs-toc" aria-label="On this page">
+    <ul>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#the-wheel">The wheel</a></li>
+      <li><a href="#numpad-codes">Numpad codes</a></li>
+      <li><a href="#search">Search</a></li>
+      <li><a href="#settings">Settings</a></li>
+      <li><a href="#your-data">Your data</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+    </ul>
+  </nav>
+  <article class="docs-body">
+    <h1>Nonet docs</h1>
+    <div class="docs-lead"><p>Nonet gives you three quick ways to open things on Windows: a wheel under the mouse pointer, short codes on the numpad, and a file search. This page explains all three, the sixteen features on the wheel, and the settings.</p>
+</div>
+<section id="install">
+<h2>Install</h2>
+<ol>
+<li><a href="/download">Download the installer</a> and open it. It installs for your account and never asks for administrator rights.</li>
+<li>If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The installer is not code signed yet.</li>
+<li>Nonet starts right away, and from then on with Windows. Look for it in the tray.</li>
+</ol>
+<p>It is made for Windows 11 and should work on Windows 10. To remove it, use <strong>Settings > Apps > Installed apps</strong> in Windows. Your own settings stay in <code>%APPDATA%\Nonet</code>.</p>
+</section>
+<section id="the-wheel">
+<h2>The wheel</h2>
+<p>Hold the middle mouse button for a moment. The wheel opens under the pointer. Move toward a slice and let go to pick it. Let go in the middle to cancel. A quick middle click still works as usual.</p>
+<p>There are two pages of eight slices. Scroll, or click the centre, to change the page.</p>
+<h3 id="the-wheel-without-a-middle-button">Without a middle button</h3>
+<ul>
+<li>Press <kbd>Alt</kbd> <kbd>`</kbd> and click a slice. You can change this shortcut.</li>
+<li>On a precision touchpad, tap with three fingers. First set the three-finger tap to <strong>Nothing</strong> in the Windows touchpad settings, or Windows will also run its own action.</li>
+</ul>
+<h3 id="the-wheel-what-is-on-it">What is on it</h3>
+<p>You choose what goes on the wheel, and where, on the <strong>Features</strong> page.</p>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Feature</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td>Search</td><td>Finds files. Recent files are listed before you type.</td></tr>
+<tr><td>Switch</td><td>Lists open windows and brings one to the front</td></tr>
+<tr><td>Clipboard</td><td>Your last 25 copies: text, pictures and files. Click one to paste it.</td></tr>
+<tr><td>Screenshot</td><td>Starts the Windows snipping tool</td></tr>
+<tr><td>Apps</td><td>Apps you pinned</td></tr>
+<tr><td>Media</td><td>Play, pause, skip, volume and microphone mute</td></tr>
+<tr><td>Shelf</td><td>Holds files for a moment. Open the wheel during a drag, drop them here, and drag them out later.</td></tr>
+<tr><td>Quick note</td><td>Adds a line with the time to a text file</td></tr>
+<tr><td>Downloads</td><td>Files that arrived in the last 30 days, wherever they were saved</td></tr>
+<tr><td>Folders</td><td>Folders you pinned</td></tr>
+<tr><td>Voice memo</td><td>Records the microphone, with pause and discard</td></tr>
+<tr><td>Create</td><td>Makes a new file or folder in the Explorer window you are in</td></tr>
+<tr><td>Usage</td><td>Processor, memory and disks, and the five programs using the most memory</td></tr>
+<tr><td>Stats</td><td>Screen time, network, data used and battery</td></tr>
+<tr><td>Passwords</td><td>A few passwords you type often. The clipboard is cleared after 30 seconds.</td></tr>
+<tr><td>Customize</td><td>Gives folders and shortcuts a colour or your own picture</td></tr>
+</tbody>
+</table></div>
+<p>In Clipboard, Downloads and Shelf you can pick several rows with <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and a click.</p>
+</section>
+<section id="numpad-codes">
+<h2>Numpad codes</h2>
+<p>A code is one to three digits from 1 to 9. Tap <kbd>0</kbd> on the numpad, then type the code. A small window shows the shortcuts that match. The code runs when you pause, press <kbd>Enter</kbd> or type the third digit.</p>
+<p>You can still type normal numbers. A single 0 appears after a short wait, and a number such as 1005 is not affected.</p>
+<h3 id="numpad-codes-add-a-code">Add a code</h3>
+<p>Open the settings, go to <strong>Numpad</strong>, and choose a code and what it opens: an app, a folder, a file or a website.</p>
+<h3 id="numpad-codes-how-codes-start">How codes start</h3>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Mode</th><th scope="col">How it works</th></tr></thead>
+<tbody>
+<tr><td>Tap</td><td>Tap 0, then type</td></tr>
+<tr><td>Hold</td><td>Hold 0, type, let go</td></tr>
+<tr><td>Both</td><td>Either way</td></tr>
+<tr><td>No 0</td><td>Type the code directly. Nonet holds back only digits that begin one of your codes.</td></tr>
+</tbody>
+</table></div>
+</section>
+<section id="search">
+<h2>Search</h2>
+<p>Press <kbd>/</kbd> on the numpad. Nonet searches all your drives and leaves out system folders.</p>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Key</th><th scope="col">Does</th></tr></thead>
+<tbody>
+<tr><td><kbd>Enter</kbd></td><td>Open the result</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd></td><td>Show a file in its folder, or search only inside a folder</td></tr>
+<tr><td><kbd>Backspace</kbd> on an empty box</td><td>Leave that folder again</td></tr>
+</tbody>
+</table></div>
+<p>Nonet builds its own list of files when you open Search and frees the memory a few minutes after you close it. If the free tool <a href="https://www.voidtools.com/">Everything</a> is running, Nonet uses that instead. On the <strong>Search</strong> page you choose which folders to include and skip.</p>
+</section>
+<section id="settings">
+<h2>Settings</h2>
+<p>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd>, or use the tray icon. If Nonet is not running, the same shortcut starts it.</p>
+<ul>
+<li><strong>Wheel:</strong> hold time and shortcut</li>
+<li><strong>Numpad:</strong> your codes</li>
+<li><strong>Features:</strong> what is on the wheel, and where notes and recordings are saved</li>
+<li><strong>Create:</strong> templates for new files, such as Word, Excel or Python</li>
+<li><strong>Icons:</strong> pictures for apps on the taskbar and Desktop</li>
+<li><strong>Appearance:</strong> twelve themes and an optional glass look</li>
+</ul>
+<p>You can also edit <code>%APPDATA%\Nonet\config.toml</code> by hand.</p>
+</section>
+<section id="your-data">
+<h2>Your data</h2>
+<p>Nonet does not use the internet.</p>
+<ul>
+<li>The clipboard list is only in memory and is gone when Nonet closes. Copies that password managers mark as private are skipped.</li>
+<li>Passwords are encrypted with your Windows account. Other programs you run could still decrypt them, so keep important ones in a real password manager.</li>
+<li>Screen time is kept for 30 days, and is counted only while Stats is on the wheel.</li>
+<li>Notes, recordings and settings are normal files in <code>%APPDATA%\Nonet</code>.</li>
+</ul>
+</section>
+<section id="troubleshooting">
+<h2>Troubleshooting</h2>
+<h3 id="troubleshooting-the-wheel-does-not-open-in-one-program">The wheel does not open in one program</h3>
+<p>That window probably runs as administrator. Windows does not let normal programs react to input there.</p>
+<h3 id="troubleshooting-it-does-not-work-in-a-game">It does not work in a game</h3>
+<p>Nonet turns itself off in full-screen apps and games, so it cannot get in the way.</p>
+<h3 id="troubleshooting-the-middle-button-does-something-else">The middle button does something else</h3>
+<p>Raise the hold time on the <strong>Wheel</strong> page, or use the keyboard shortcut.</p>
+<h3 id="troubleshooting-codes-interfere-with-typing-numbers">Codes interfere with typing numbers</h3>
+<p>Use the <strong>Tap</strong> or <strong>Hold</strong> mode instead of <strong>No 0</strong>, or change the pause on the <strong>Numpad</strong> page.</p>
+<h3 id="troubleshooting-something-else">Something else</h3>
+<p><a href="https://github.com/Abudora-0/Nonet/issues">Open an issue</a> and include your Windows version.</p>
+</section>
+  </article>
+</main>
+
+<footer class="site-foot">
+  <div class="site-foot-in">
+    <div class="site-foot-about">
+      <a class="brand" href="/"><img src="/img/nonet.svg" alt="">Nonet</a>
+      <p>A light wheel and numpad launcher for Windows, written in Rust.</p>
+    </div>
+    <nav aria-label="Nonet">
+      <h2>Nonet</h2>
+      <a href="/download">Download</a>
+      <a href="/#wheel-section">The wheel</a>
+      <a href="/#numpad">Numpad codes</a>
+    </nav>
+    <nav aria-label="Help">
+      <h2>Help</h2>
+      <a href="/docs" aria-current="page">Docs</a>
+      <a href="/docs#troubleshooting">Troubleshooting</a>
+      <a href="https://github.com/Abudora-0/Nonet/issues">Report a problem</a>
+    </nav>
+    <nav aria-label="Source">
+      <h2>Source</h2>
+      <a href="https://github.com/Abudora-0/Nonet">Code on GitHub</a>
+      <a href="https://github.com/Abudora-0/Nonet/blob/main/LICENSE">MIT license</a>
+    </nav>
+    <p class="site-foot-fine">The settings window is built with Slint, used under its royalty-free license.</p>
+  </div>
+</footer>
+</body>
+</html>

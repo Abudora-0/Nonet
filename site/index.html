@@ -9,152 +9,27 @@
 <meta property="og:description" content="A radial wheel and numpad launch codes for Windows. Under 10 MB, no network, no admin.">
 <meta property="og:image" content="img/social-card.png">
 <link rel="icon" href="img/nonet.svg" type="image/svg+xml">
-<style>
-@font-face { font-family: "Gabarito"; src: url("fonts/Gabarito-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
-:root {
-  --bg: #F6F4EF; --bg2: #ECE9E1; --card: #FFFFFF; --ink: #17161A; --ink2: #5A5862; --line: rgba(23,22,26,.12);
-  --accent: #5B3FC4; --on-accent: #fff; --wheel: #FBFAF7; --wheel-line: rgba(23,22,26,.14); --hot: rgba(91,63,196,.14);
-  --shadow: 0 30px 80px -30px rgba(40,30,90,.35);
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --display: "Gabarito", "Segoe UI Variable Display", system-ui, sans-serif;
-}
-:root[data-theme="dark"] {
-  --bg: #151418; --bg2: #1D1C21; --card: #232228; --ink: #F1EFEA; --ink2: #B2AFBA; --line: rgba(255,255,255,.13);
-  --accent: #B9A6FF; --on-accent: #17161A; --wheel: #26252B; --wheel-line: rgba(255,255,255,.16); --hot: rgba(185,166,255,.16);
-  --shadow: 0 30px 80px -30px rgba(0,0,0,.7);
-}
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 76px; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
-a { color: inherit; }
-.wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
-h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.05; margin: 0; letter-spacing: -.01em; }
-h1 { font-size: clamp(2.6rem, 6vw, 4.6rem); }
-h2 { font-size: clamp(1.9rem, 3.6vw, 2.8rem); }
-h3 { font-size: 1.25rem; line-height: 1.2; }
-p { margin: 0; }
-.muted { color: var(--ink2); }
-.eyebrow { font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
-
-header { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
-.bar { display: flex; align-items: center; gap: 28px; height: 64px; }
-.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-size: 1.5rem; }
-.brand img { width: 30px; height: 30px; border-radius: 8px; }
-nav { display: flex; gap: 22px; margin-left: 12px; }
-nav a { text-decoration: none; color: var(--ink2); font-size: .94rem; }
-nav a:hover { color: var(--ink); }
-.spacer { flex: 1; }
-.btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; font: inherit; font-size: .94rem; cursor: pointer; }
-.btn:hover { border-color: var(--ink2); }
-.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.icon-btn { width: 40px; padding: 0; justify-content: center; }
-.icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-
-.hero { padding: 72px 0 80px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
-.hero p.lead { font-size: 1.15rem; max-width: 34em; margin-top: 22px; color: var(--ink2); }
-.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
-.hero small { display: block; margin-top: 18px; color: var(--ink2); font-size: .86rem; }
-.stage { position: relative; aspect-ratio: 5 / 6; max-width: 560px; width: 100%; justify-self: end; border-radius: 16px; background:
-  radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 1.5px) 0 0 / 22px 22px, var(--bg2); border: 1px solid var(--line); overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; }
-.stage .hint { position: absolute; left: 16px; right: 16px; bottom: 12px; font-size: .8rem; color: var(--ink2); pointer-events: none; }
-.chip { position: absolute; top: 14px; left: 14px; font-size: .78rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink2); pointer-events: none; }
-#wheel { position: absolute; width: 62%; aspect-ratio: 1; max-width: 330px; transform: translate(-50%, -50%); filter: drop-shadow(0 18px 30px rgba(30,20,80,.25)); transition: opacity .12s; }
-#wheel .slice { fill: var(--wheel); stroke: var(--wheel-line); stroke-width: 1; transition: fill .08s; }
-#wheel .slice.on { fill: var(--hot); }
-#wheel .ico { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-#wheel text { font-family: var(--font); fill: var(--ink); pointer-events: none; }
-#wheel .core { fill: var(--card); stroke: var(--wheel-line); }
-#wheel .arc { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; fill: none; opacity: 0; }
-#wheel .arc.on { opacity: 1; }
-.pane { position: absolute; left: 14px; right: 14px; bottom: 36px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: .85rem; pointer-events: none; transition: opacity .12s; }
-.pane.off { opacity: 0; }
-.pane b { display: block; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); font-weight: 600; margin-bottom: 6px; }
-.pane .row { padding: 5px 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pane .row:nth-of-type(1) { background: var(--hot); }
-
-section { padding: 96px 0; }
-section.alt { background: var(--bg2); border-block: 1px solid var(--line); }
-.head { max-width: 40em; margin-bottom: 44px; }
-.head p { margin-top: 14px; color: var(--ink2); font-size: 1.05rem; }
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; counter-reset: s; }
-.steps li { counter-increment: s; display: grid; grid-template-columns: 40px 1fr; gap: 14px; }
-.steps li::before { content: counter(s); width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-family: var(--display); }
-.steps b { display: block; }
-
-.pad { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; box-shadow: var(--shadow); max-width: 440px; width: 100%; justify-self: end; }
-.pop { min-height: 190px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--bg); margin-bottom: 18px; font-size: .92rem; }
-.pop .code { display: flex; gap: 6px; margin-bottom: 10px; }
-.pop .code span { width: 28px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-bottom: 2px solid var(--accent); border-radius: 4px; font-weight: 600; background: var(--card); }
-.pop .item { display: flex; justify-content: space-between; padding: 6px 8px; border-radius: 5px; }
-.pop .item:nth-of-type(1) { background: var(--hot); }
-.pop .item i { font-style: normal; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.pop .msg { color: var(--ink2); padding: 6px 8px; }
-.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.key { height: 46px; border-radius: 6px; border: 1px solid var(--line); border-bottom: 3px solid var(--line); background: var(--card); color: var(--ink); font: 600 1rem var(--font); cursor: pointer; }
-.key:hover { border-color: var(--ink2); }
-.key.zero { grid-column: span 3; }
-.key.held { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.pad small { display: block; margin-top: 12px; color: var(--ink2); font-size: .82rem; }
-
-.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
-.card svg { width: 26px; height: 26px; stroke: var(--accent); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 14px; }
-.card p { color: var(--ink2); font-size: .92rem; margin-top: 8px; }
-
-.facts { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); }
-.fact { padding: 28px 24px 8px 0; }
-.fact + .fact { padding-left: 24px; border-left: 1px solid var(--line); }
-.fact strong { display: block; font: 700 clamp(2rem, 4vw, 3rem)/1 var(--display); letter-spacing: -.02em; }
-.fact span { display: block; margin-top: 8px; color: var(--ink2); font-size: .92rem; }
-.note { margin-top: 28px; color: var(--ink2); font-size: .88rem; max-width: 52em; }
-
-.shots { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: start; }
-.shots img { width: 100%; border-radius: 10px; border: 1px solid var(--line); box-shadow: var(--shadow); display: block; }
-
-.lists { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; }
-.lists ul { margin: 14px 0 0; padding-left: 1.1em; color: var(--ink2); }
-.lists li { margin: 6px 0; }
-
-footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
-.foot { display: flex; flex-wrap: wrap; gap: 28px 64px; justify-content: space-between; }
-.foot .links { display: flex; gap: 56px; }
-.foot h4 { margin: 0 0 10px; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink2); font-weight: 600; }
-.foot a { display: block; text-decoration: none; color: var(--ink2); margin: 5px 0; font-size: .94rem; }
-.foot a.brand { display: flex; color: var(--ink); font-size: 1.5rem; margin: 0; }
-.foot a:hover { color: var(--ink); }
-.fine { margin-top: 36px; color: var(--ink2); font-size: .84rem; }
-
-@media (max-width: 920px) {
-  nav { display: none; }
-  .hero, .split, .shots, .lists { grid-template-columns: 1fr; }
-  .stage, .pad { justify-self: center; }
-  .cards { grid-template-columns: repeat(2, 1fr); }
-  .facts { grid-template-columns: repeat(2, 1fr); }
-  .fact:nth-child(3) { border-left: 0; padding-left: 0; }
-  section { padding: 64px 0; }
-}
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-</style>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header>
   <div class="wrap bar">
-    <a class="brand" href="#top"><img src="img/nonet.svg" alt="">Nonet</a>
+    <a class="brand" href="./"><img src="img/nonet.svg" alt="">Nonet</a>
     <nav aria-label="Sections">
       <a href="#wheel-section">Wheel</a>
       <a href="#numpad">Numpad</a>
       <a href="#slices">Slices</a>
       <a href="#numbers">Numbers</a>
       <a href="#privacy">Privacy</a>
+      <a class="keep" href="/docs">Docs</a>
+      <a href="https://github.com/Abudora-0/Nonet">GitHub</a>
     </nav>
     <span class="spacer"></span>
     <button class="btn icon-btn" id="theme" aria-label="Toggle light and dark theme" title="Toggle theme">
       <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18ZM12 3v18"/></svg>
     </button>
-    <a class="btn" href="https://github.com/Abudora-0/Nonet">GitHub</a>
+    <a class="btn primary" href="/download">Download</a>
   </div>
 </header>
 
@@ -165,10 +40,10 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
     <h1 style="margin-top:14px">A wheel and a numpad for everything you open.</h1>
     <p class="lead">Nonet is a small Windows utility. Hold the middle mouse button and a wheel opens under the pointer. Or tap 0 on the numpad and type a short code. An app, a folder or a website opens and nothing else on screen changes.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/Abudora-0/Nonet/releases/latest">Get Nonet</a>
+      <a class="btn primary" href="/download">Download for Windows</a>
       <a class="btn" href="#wheel-section">How the wheel works</a>
     </div>
-    <small>Free and open source. Installs for your account only, no admin rights.</small>
+    <small>Version 0.1.4, 5.1 MB. Free and open source. Installs for your account only, no admin rights.</small>
   </div>
   <div class="stage" id="stage" aria-label="Interactive wheel demo">
     <span class="chip">Live demo</span>
@@ -272,7 +147,7 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
         <li>Windows 11 first. Windows 10 should work too.</li>
         <li>The triggers may not respond while a window running as administrator has focus.</li>
         <li>Nonet turns itself off in full-screen apps and games.</li>
-        <li>File search uses the free Everything tool. Without it you still get recent files.</li>
+        <li>File search keeps an index in memory while it is open and frees it a few minutes later. If the Everything tool is running, Nonet uses that instead.</li>
       </ul>
     </div>
   </div>
@@ -286,43 +161,44 @@ footer { border-top: 1px solid var(--line); padding: 44px 0 56px; }
       <p class="muted" style="margin-top:16px">The installer puts Nonet in your user folder, adds a Start menu shortcut and starts it with Windows. Uninstalling removes everything except your settings.</p>
     </div>
     <div class="cta" style="margin:0">
-      <a class="btn primary" href="https://github.com/Abudora-0/Nonet/releases/latest">Install instructions</a>
-      <a class="btn" href="https://github.com/Abudora-0/Nonet">Read the source</a>
+      <a class="btn primary" href="/download">Download the installer</a>
+      <a class="btn" href="/docs">Read the docs</a>
     </div>
   </div>
 </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <div class="foot">
-      <div>
-        <a class="brand" href="#top"><img src="img/nonet.svg" alt="">Nonet</a>
-        <p class="muted" style="margin-top:12px;max-width:26em;font-size:.94rem">A very light wheel and numpad launcher for Windows.</p>
-      </div>
-      <div class="links">
-        <div><h4>Project</h4><a href="https://github.com/Abudora-0/Nonet">GitHub</a><a href="https://github.com/Abudora-0/Nonet/releases">Releases</a><a href="https://github.com/Abudora-0/Nonet/issues">Issues</a></div>
-        <div><h4>On this page</h4><a href="#wheel-section">Wheel</a><a href="#numpad">Numpad</a><a href="#privacy">Privacy</a></div>
-      </div>
+<footer class="site-foot">
+  <div class="site-foot-in">
+    <div class="site-foot-about">
+      <a class="brand" href="./"><img src="img/nonet.svg" alt="">Nonet</a>
+      <p>A light wheel and numpad launcher for Windows, written in Rust.</p>
     </div>
-    <p class="fine">MIT licensed. The settings window is built with Slint, used under its royalty-free license.</p>
+    <nav aria-label="Nonet">
+      <h2>Nonet</h2>
+      <a href="/download">Download</a>
+      <a href="#wheel-section">The wheel</a>
+      <a href="#numpad">Numpad codes</a>
+    </nav>
+    <nav aria-label="Help">
+      <h2>Help</h2>
+      <a href="/docs">Docs</a>
+      <a href="/docs#troubleshooting">Troubleshooting</a>
+      <a href="https://github.com/Abudora-0/Nonet/issues">Report a problem</a>
+    </nav>
+    <nav aria-label="Source">
+      <h2>Source</h2>
+      <a href="https://github.com/Abudora-0/Nonet">Code on GitHub</a>
+      <a href="https://github.com/Abudora-0/Nonet/blob/main/LICENSE">MIT license</a>
+    </nav>
+    <p class="site-foot-fine">The settings window is built with Slint, used under its royalty-free license.</p>
   </div>
 </footer>
 
 <script>
 (function () {
-  var root = document.documentElement;
-  var stored = null;
-  try { stored = localStorage.getItem("nonet-theme"); } catch (e) {}
-  root.dataset.theme = stored || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.getElementById("theme").addEventListener("click", function () {
-    var t = root.dataset.theme === "dark" ? "light" : "dark";
-    root.dataset.theme = t;
-    try { localStorage.setItem("nonet-theme", t); } catch (e) {}
-  });
-
   var SLICES = [
-    { n: "Search", s: "Files and recents", p: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4", rows: ["Quarterly report.xlsx", "Timetable.pdf", "Holiday photos", "notes.txt"], d: "File search through Everything, with your recent files shown before you type." },
+    { n: "Search", s: "Files and recents", p: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4", rows: ["Quarterly report.xlsx", "Timetable.pdf", "Holiday photos", "notes.txt"], d: "Finds files on every drive, with your recent files shown before you type." },
     { n: "Switch", s: "Jump to a window", p: "M5 7h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 7V5h13v11h-5", rows: ["Visual Studio Code", "Chrome", "File Explorer", "Spotify"], d: "Every open window in a list. Pick one and it comes to the front." },
     { n: "Clipboard", s: "Last 25 copies", p: "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3h6v4H9zM9 12h6M9 16h4", rows: ["alpha-one", "beta-two", "screenshot.png", "Documents folder"], d: "Text, images and files you copied. Click one and it pastes into the window you were in." },
     { n: "Screenshot", s: "Capture an area", p: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z", rows: ["Drag to clip an area"], d: "Opens the Windows screen clipping tool, so the result lands where you expect it." },

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/download",
+      "destination": "https://github.com/Abudora-0/Nonet/releases/download/v0.1.4/Nonet-0.1.4-setup.exe",
+      "permanent": false
+    }
+  ]
+}
