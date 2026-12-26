@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "nonet"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "embed-resource",
  "nonet-core",
@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "nonet-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "toml",
@@ -2495,12 +2495,13 @@ dependencies = [
 
 [[package]]
 name = "nonet-settings"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "embed-resource",
  "nonet-core",
  "png",
  "rfd",
+ "serde_json",
  "slint",
  "slint-build",
  "windows 0.101.0",
@@ -2508,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "nonet-setup"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "embed-resource",
  "miniz_oxide 0.8.9",

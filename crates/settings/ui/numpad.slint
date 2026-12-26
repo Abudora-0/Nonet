@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Keycap, Tile, NSwitch, PrimaryButton, QuietButton, LinkButton, IconButton, Field, Card, NScroll } from "widgets.slint";
-import { Settings, Segmented, Stepper } from "pages.slint";
+import { Settings, Segmented, Stepper, Heading } from "pages.slint";
 
 export struct RowData {
     header: bool,
@@ -23,7 +23,7 @@ component ShortcutRow inherits Rectangle {
     callback edit;
     callback remove;
     height: 52px;
-    border-radius: 6px;
+    border-radius: Theme.r(6px);
     background: root.active ? Theme.hover : Theme.card;
     border-width: 1px;
     border-color: root.active ? Theme.accent : Theme.border;
@@ -77,7 +77,7 @@ component KeypadKey inherits Rectangle {
     in property <string> label;
     callback pressed;
     height: 38px;
-    border-radius: 4px;
+    border-radius: Theme.r(4px);
     background: ta.pressed ? Theme.hover : Theme.field;
     border-width: 1px;
     border-color: Theme.border;
@@ -86,7 +86,7 @@ component KeypadKey inherits Rectangle {
         y: parent.height - 3px;
         width: parent.width - 6px;
         height: 2px;
-        border-radius: 1px;
+        border-radius: Theme.r(1px);
         background: Theme.edge;
     }
     Text {
@@ -110,7 +110,7 @@ component KindChip inherits Rectangle {
     in property <bool> on;
     callback clicked;
     height: 30px;
-    border-radius: 4px;
+    border-radius: Theme.r(4px);
     background: root.on ? Theme.accent.with-alpha(0.16) : ta.has-hover ? Theme.hover : transparent;
     border-width: 1px;
     border-color: root.on ? Theme.accent : Theme.border;
@@ -131,7 +131,7 @@ component CodeBox inherits Rectangle {
     in property <string> value;
     width: 48px;
     height: 52px;
-    border-radius: 6px;
+    border-radius: Theme.r(6px);
     background: Theme.field;
     border-width: 1px;
     border-color: Theme.border;
@@ -140,7 +140,7 @@ component CodeBox inherits Rectangle {
         y: parent.height - 2px;
         width: parent.width - 6px;
         height: 2px;
-        border-radius: 1px;
+        border-radius: Theme.r(1px);
         background: Theme.accent;
     }
     Text {
@@ -192,7 +192,7 @@ export component NumpadPage inherits Rectangle {
             alignment: stretch;
             VerticalLayout {
                 horizontal-stretch: 1;
-                Text { text: "Numpad shortcuts"; font-size: 28px; font-weight: 600; color: Theme.text; }
+                Heading { title: "Numpad shortcuts"; }
                 Text { text: root.subtitle; font-size: 14px; color: Theme.secondary; }
             }
             HorizontalLayout {
@@ -306,7 +306,7 @@ export component NumpadPage inherits Rectangle {
                     Rectangle { height: 8px; }
                     Rectangle {
                         height: 44px;
-                        border-radius: 5px;
+                        border-radius: Theme.r(5px);
                         background: Theme.field;
                         border-width: 1px;
                         border-color: Theme.border;

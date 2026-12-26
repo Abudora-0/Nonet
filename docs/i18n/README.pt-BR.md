@@ -35,7 +35,7 @@ Nonet oferece três jeitos rápidos de abrir coisas e continua leve até em um n
 - Segure o botão do meio do mouse e a roda abre. São dezesseis funções, e você escolhe quais ficam nela.
 - Toque 0 no teclado numérico e digite um código curto para abrir um aplicativo, pasta, arquivo ou site.
 - A tecla / do teclado numérico busca em todos os arquivos do PC.
-- Cerca de 6 MB de memória em repouso e nenhum uso da rede.
+- Cerca de 6 MB de memória em repouso. Só a biblioteca de ícones das configurações usa a rede.
 
 ## Como funciona
 

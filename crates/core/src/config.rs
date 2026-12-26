@@ -143,6 +143,8 @@ pub struct Appearance {
     pub theme: String,
     /// Frosted glass look for the wheel and pop-ups.
     pub glass: bool,
+    /// One of the ids in `theme::STYLES`: which Windows Nonet looks like.
+    pub style: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -216,7 +218,7 @@ impl Default for Shelf {
 }
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: "system".into(), glass: false }
+        Self { theme: "system".into(), glass: false, style: "11".into() }
     }
 }
 
@@ -245,6 +247,7 @@ impl Config {
         cfg.numpad.hold_ms = cfg.numpad.hold_ms.clamp(50, 600);
         cfg.numpad.wait_ms = cfg.numpad.wait_ms.clamp(300, 2000);
         cfg.appearance.theme = crate::theme::normalize(&cfg.appearance.theme).into();
+        cfg.appearance.style = crate::theme::STYLES[crate::theme::style_index(&cfg.appearance.style)].id.into();
         if cfg.wheel.version < 2 {
             if !cfg.wheel.slots.is_empty() {
                 cfg.wheel.slots.extend(crate::theme::ADDED_IN_2.iter().map(|s| s.to_string()));
@@ -253,9 +256,19 @@ impl Config {
         }
         cfg.wheel.slots = crate::theme::normalize_slots(&cfg.wheel.slots);
         cfg.wheel.middle_hold_ms = cfg.wheel.middle_hold_ms.clamp(80, 1000);
-        cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(1, 100);
+        cfg.clipboard.max_items = cfg.clipboard.max_items.clamp(5, 100);
         cfg.create_items.retain(|i| !i.name.trim().is_empty() && crate::paths::valid_file_name(&i.file));
         cfg
+    }
+
+    pub fn style(&self) -> crate::theme::Style {
+        crate::theme::style(&self.appearance.style)
+    }
+
+    /// XP and 95 had no see-through windows.
+    pub fn glass(&self) -> bool {
+        use crate::theme::Style;
+        self.appearance.glass && !matches!(self.style(), Style::Xp | Style::Classic)
     }
 
     /// The file quick notes are appended to.

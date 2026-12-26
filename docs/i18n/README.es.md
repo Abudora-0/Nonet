@@ -35,7 +35,7 @@ Nonet ofrece tres formas rápidas de abrir cosas y es ligero incluso en un port�
 - Mantén pulsado el botón central del ratón y se abre la rueda. Hay dieciséis funciones y eliges cuáles poner.
 - Pulsa 0 en el teclado numérico y escribe un código corto para abrir una aplicación, carpeta, archivo o web.
 - La tecla / del teclado numérico busca en todos los archivos del PC.
-- Unos 6 MB de memoria en reposo y ningún uso de la red.
+- Unos 6 MB de memoria en reposo. Solo la biblioteca de iconos de los ajustes usa la red.
 
 ## Cómo funciona
 

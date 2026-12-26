@@ -4,6 +4,13 @@ import { Palette } from "std-widgets.slint";
 export global Theme {
     // 0 follow Windows, 1 light, 2 dark
     in property <int> mode: 0;
+    // Which Windows the window looks like: 0 Windows 11, 1 Windows 10, 2 Windows 7, 3 XP, 4 Windows 95.
+    // Colorful page icons of the older looks, by page number. Empty on Windows 11.
+    in property <[image]> art;
+    in property <length> art-size: 22px;
+    in property <int> look: 0;
+    // XP and 95 fill the chosen item with a strong color and turn its text white.
+    out property <bool> solid: look >= 3;
     // A named theme such as Midnight. Rust fills the c- colors and sets custom, and then
     // these replace the light and dark values below.
     in property <bool> custom: false;
@@ -23,7 +30,7 @@ export global Theme {
     out property <color> card: custom ? c-card : dark ? #2B2B2B : #FFFFFF;
     out property <color> card-alt: custom ? c-card-alt : dark ? #272727 : #FBFBFB;
     out property <color> field: custom ? c-field : dark ? #FFFFFF0F : #FFFFFF;
-    out property <color> border: dark ? #FFFFFF1A : #0000001A;
+    out property <color> border: look == 4 ? #808080 : look == 3 ? #ACA899 : look == 2 ? #35506E55 : dark ? #FFFFFF1A : #0000001A;
     out property <color> text: custom ? c-text : dark ? #FFFFFF : #1A1A1A;
     out property <color> secondary: custom ? c-secondary : dark ? #C5C5C5 : #5F5F5F;
     out property <color> hover: dark ? #FFFFFF13 : #0000000E;
@@ -36,5 +43,10 @@ export global Theme {
     out property <color> edge: #8A8A8A;
     out property <color> ok: custom ? c-ok : dark ? #6CCB5F : #0F6B0F;
     out property <color> error: custom ? c-error : dark ? #FF99A4 : #B3261E;
-    out property <string> font: "Segoe UI Variable Text";
+    out property <string> font: look == 4 ? "Microsoft Sans Serif" : look == 3 ? "Tahoma" : look == 0 ? "Segoe UI Variable Text" : "Segoe UI";
+
+    // Corners: 10 and 95 are square, 7 and XP only slightly round.
+    public pure function r(v: length) -> length {
+        return look == 0 ? v : (look == 1 || look == 4) ? 0px : min(v, 5px);
+    }
 }

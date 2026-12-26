@@ -35,7 +35,7 @@ Nonet donne trois façons rapides d'ouvrir ce qu'il vous faut et reste léger, m
 - Maintenez le bouton central de la souris et la roue s'ouvre. Seize fonctions existent, vous choisissez lesquelles y mettre.
 - Appuyez sur 0 du pavé numérique et tapez un code court pour ouvrir une application, un dossier, un fichier ou un site.
 - La touche / du pavé numérique cherche dans tous les fichiers du PC.
-- Environ 6 Mo de mémoire au repos et aucun accès au réseau.
+- Environ 6 Mo de mémoire au repos. Seule la bibliothèque d'icônes des réglages utilise le réseau.
 
 ## Comment ça marche
 

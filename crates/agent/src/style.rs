@@ -33,6 +33,7 @@ pub fn find() {
 }
 
 const APPS_ROW: &str = "Change app icons";
+const LIBRARY_ROW: &str = "Find in the icon library";
 
 pub fn content() -> Content {
     let items = ITEMS.with(|i| i.borrow().clone());
@@ -52,6 +53,7 @@ pub fn content() -> Content {
     if items.iter().any(|p| customize::is_changed(p)) {
         rows.push(row(IconSpec::Glyph(icons::UNDO), "Put the original icon back", ""));
     }
+    rows.push(row(IconSpec::Glyph(icons::SEARCH), LIBRARY_ROW, "Thousands of icons, in Nonet settings"));
     rows.extend(COLORS.iter().map(|c| row(IconSpec::Swatch(c.rgb), c.name, "")));
     rows.push(row(IconSpec::Glyph(icons::IMAGE), "Use a picture", "PNG, JPG, or an icon from a program"));
     rows.push(apps);
@@ -64,6 +66,12 @@ pub fn activate(title: &str) -> bool {
         return true;
     }
     let items = ITEMS.with(|i| i.borrow().clone());
+    if title == LIBRARY_ROW {
+        if let Some(p) = items.first() {
+            let _ = std::fs::write(nonet_core::paths::data_dir().join(customize::WANTED_ITEM), p.to_string_lossy().as_bytes());
+        }
+        return true;
+    }
     let title = title.to_string();
     explorer::on_shell_thread(move || {
         let color = COLORS.iter().find(|c| c.name == title);

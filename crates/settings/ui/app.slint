@@ -2,33 +2,50 @@ import { Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 import { NumpadPage, RowData } from "numpad.slint";
 import { AppPicker } from "picker.slint";
-import { GeneralPage, WheelPage, FeaturesPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, CreatePage, IconsPage, PasswordsPage, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow } from "pages.slint";
+import { GeneralPage, WheelPage, FeaturesPage, ClipboardPage, SearchPage, ShelfPage, AppearancePage, CreatePage, IconsPage, PasswordsPage, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow, LibraryRow } from "pages.slint";
 export { RowData }
-export { Theme, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow }
+export { Theme, Settings, PinRow, AppRow, FeatureRow, TemplateRow, Swatch, SecretRow, LibraryRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
     in property <string> d;
+    in property <int> page;
     in property <bool> active;
     callback clicked;
     height: 40px;
-    border-radius: 5px;
-    background: root.active ? Theme.tint : ta.has-hover ? Theme.hover : transparent;
-    if root.active: Rectangle {
+    border-radius: Theme.r(5px);
+    // On XP the list sits on the blue task pane, so it is white there.
+    property <color> ink: Theme.look == 3 || (Theme.look == 4 && root.active) ? #FFFFFF : Theme.text;
+    background: !root.active ? (ta.has-hover ? (Theme.look == 3 ? #FFFFFF22 : Theme.hover) : transparent)
+        : Theme.look == 4 ? #000080
+        : Theme.look == 3 ? #1E4FA8
+        : Theme.look == 2 ? @linear-gradient(180deg, #DCEBFC 0%, #C1DBFC 100%)
+        : Theme.tint;
+    border-width: root.active && Theme.look == 2 ? 1px : 0px;
+    border-color: #7DA2CE;
+    if root.active && Theme.look < 2: Rectangle {
         x: 0px;
         y: 11px;
         width: 3px;
         height: 18px;
-        border-radius: 2px;
+        border-radius: Theme.r(2px);
         background: Theme.accent;
     }
-    Icon { x: 14px; y: 11px; d: root.d; size: 18px; }
+    if Theme.look == 0: Icon { x: 14px; y: 11px; d: root.d; size: 18px; tint: root.ink; }
+    if Theme.look != 0: Image {
+        x: 23px - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: Theme.art-size;
+        height: Theme.art-size;
+        source: Theme.art[root.page];
+        image-rendering: Theme.look == 4 ? pixelated : smooth;
+    }
     Text {
         x: 44px;
         text: root.label;
         font-size: 14px;
         font-weight: root.active ? 600 : 400;
-        color: Theme.text;
+        color: root.ink;
         vertical-alignment: center;
         height: parent.height;
     }
@@ -91,29 +108,35 @@ export component AppWindow inherits Window {
     }
     VerticalLayout {
         HorizontalLayout {
-            padding-left: 8px;
+            padding-left: Theme.look == 3 ? 0px : 8px;
             spacing: 8px;
+            Rectangle {
+            width: Theme.look == 3 ? 208px : 200px;
+            // The XP task pane.
+            background: Theme.look == 3 ? @linear-gradient(180deg, #7BA2E7 0%, #6375D6 100%) : transparent;
             VerticalLayout {
+                x: Theme.look == 3 ? 6px : 0px;
                 width: 200px;
                 spacing: 2px;
                 padding-top: 16px;
-                NavItem { label: "General"; d: "M12 9a3 3 0 1 0 0.01 0ZM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"; active: root.page == 0; clicked => { root.page = 0; } }
-                NavItem { label: "Wheel"; d: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z"; active: root.page == 1; clicked => { root.page = 1; } }
-                NavItem { label: "Features"; d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"; active: root.page == 7; clicked => { root.page = 7; } }
-                NavItem { label: "Numpad"; d: "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 16h8"; active: root.page == 2; clicked => { root.page = 2; } }
-                NavItem { label: "Clipboard"; d: "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3h6v4H9z"; active: root.page == 3; clicked => { root.page = 3; } }
-                NavItem { label: "Search"; d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4"; active: root.page == 4; clicked => { root.page = 4; } }
-                NavItem { label: "Shelf"; d: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"; active: root.page == 5; clicked => { root.page = 5; } }
-                NavItem { label: "Create"; d: "M6 3h8l4 4v14H6zM12 10v7M8.5 13.5h7"; active: root.page == 8; clicked => { root.page = 8; } }
-                NavItem { label: "Icons"; d: "M4 5h13v5H4zM17 7h3v6h-8v3M10 16h4v5h-4z"; active: root.page == 9; clicked => { root.page = 9; } }
-                NavItem { label: "Passwords"; d: "M4 15a4 4 0 1 0 8 0a4 4 0 1 0-8 0ZM11 12l9-9M16 7l3 3"; active: root.page == 10; clicked => { root.page = 10; } }
-                NavItem { label: "Appearance"; d: "M12 3a9 9 0 1 0 0 18ZM12 3v18"; active: root.page == 6; clicked => { root.page = 6; } }
+                NavItem { label: "General"; d: "M12 9a3 3 0 1 0 0.01 0ZM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"; page: 0; active: root.page == 0; clicked => { root.page = 0; } }
+                NavItem { label: "Wheel"; d: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z"; page: 1; active: root.page == 1; clicked => { root.page = 1; } }
+                NavItem { label: "Features"; d: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"; page: 7; active: root.page == 7; clicked => { root.page = 7; } }
+                NavItem { label: "Numpad"; d: "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 16h8"; page: 2; active: root.page == 2; clicked => { root.page = 2; } }
+                NavItem { label: "Clipboard"; d: "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 3h6v4H9z"; page: 3; active: root.page == 3; clicked => { root.page = 3; } }
+                NavItem { label: "Search"; d: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0ZM20 20l-4-4"; page: 4; active: root.page == 4; clicked => { root.page = 4; } }
+                NavItem { label: "Shelf"; d: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5"; page: 5; active: root.page == 5; clicked => { root.page = 5; } }
+                NavItem { label: "Create"; d: "M6 3h8l4 4v14H6zM12 10v7M8.5 13.5h7"; page: 8; active: root.page == 8; clicked => { root.page = 8; } }
+                NavItem { label: "Icons"; d: "M4 5h13v5H4zM17 7h3v6h-8v3M10 16h4v5h-4z"; page: 9; active: root.page == 9; clicked => { root.page = 9; } }
+                NavItem { label: "Passwords"; d: "M4 15a4 4 0 1 0 8 0a4 4 0 1 0-8 0ZM11 12l9-9M16 7l3 3"; page: 10; active: root.page == 10; clicked => { root.page = 10; } }
+                NavItem { label: "Appearance"; d: "M12 3a9 9 0 1 0 0 18ZM12 3v18"; page: 6; active: root.page == 6; clicked => { root.page = 6; } }
                 Rectangle { vertical-stretch: 1; }
+            }
             }
             Rectangle {
                 horizontal-stretch: 1;
                 background: Theme.pane;
-                border-top-left-radius: 10px;
+                border-top-left-radius: Theme.r(10px);
                 border-width: 1px;
                 border-color: Theme.border;
                 VerticalLayout {

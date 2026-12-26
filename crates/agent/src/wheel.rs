@@ -5,7 +5,7 @@ use crate::gfx::*;
 use crate::glass;
 use crate::icons;
 use crate::popup;
-use nonet_core::theme::{self, Feature, Rgba, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLOTS, WHEEL_DIAMETER};
+use nonet_core::theme::{self, Feature, Rgba, Style, ACCENT_ARC_R, CENTER_DIAMETER, INNER_R, LABEL_R, OUTER_R, SLOTS, WHEEL_DIAMETER};
 use nonet_core::Config;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -131,46 +131,147 @@ pub fn paint(c: &Canvas, v: &View) {
     let r = WHEEL_DIAMETER / 2.0;
     c.shadow(Shadow::Circle(cx, cy, r), 12.0, 32.0, 0.20);
     c.panel_fill((cx - r, cy - r, r * 2.0, r * 2.0), r, p.surface.1);
-    c.stroke_circle(cx, cy, r, p.border, 1.0);
+    paint_rim(c, cx, cy, r);
 
     // Hairline dividers between the slices keep the ring readable.
     for k in 0..8 {
         let deg = k as f32 * 45.0 + 22.5;
         let (ax, ay) = polar(cx, cy, deg, INNER_R + 10.0);
         let (bx, by) = polar(cx, cy, deg, OUTER_R - 10.0);
-        c.path(&format!("M{ax:.2} {ay:.2}L{bx:.2} {by:.2}"), None, Some((Rgba(p.border.0, p.border.1 * 0.7), 1.0)));
+        if p.style == Style::Classic {
+            // A groove: a shadow line with a light one beside it.
+            c.line(ax, ay, bx, by, Rgba::solid(0x808080), 1.0);
+            c.line(ax + 1.0, ay + 1.0, bx + 1.0, by + 1.0, Rgba::solid(0xFFFFFF), 1.0);
+        } else {
+            c.line(ax, ay, bx, by, Rgba(p.border.0, p.border.1 * 0.7), 1.0);
+        }
     }
 
     let lit = v.hover.or(v.selected);
     if let Some(k) = lit {
-        c.fill_path_rounded(&slice_path(cx, cy, k), 4.0, Rgba(p.accent.0, if p.dark { 0.20 } else { 0.13 }));
-        c.path(&accent_arc(cx, cy, k), None, Some((p.accent, 3.5)));
+        paint_lit(c, cx, cy, k);
     }
     for (k, f) in v.slots.iter().enumerate() {
         let (bx, by) = polar(cx, cy, k as f32 * 45.0, LABEL_R);
         // Icon 38, gap 6, label line ~18: the column is centered on the label point.
         let top = by - 31.0;
         let on = lit == Some(k);
-        c.icon(icons::for_feature(f.id), bx - 19.0, top, 38.0, if on { p.accent } else { p.text }, 1.7);
-        c.text(f.name, (bx - 50.0, top + 44.0, 100.0, 20.0), 14.0, if on { 600 } else { 500 }, p.text, Align::Center);
+        let (ink, label) = match p.style {
+            Style::Eleven if on => (p.accent, p.text),
+            Style::Ten if on => (p.on_accent, p.on_accent),
+            Style::Xp | Style::Classic if on => (p.on_select, p.on_select),
+            _ => (p.text, p.text),
+        };
+        c.icon(icons::for_feature(f.id), bx - 19.0, top, 38.0, ink, 1.7);
+        c.text(f.name, (bx - 50.0, top + 44.0, 100.0, 20.0), 14.0, if on { 600 } else { 500 }, label, Align::Center);
     }
 
     // Center: shows the hovered item.
+    let chosen = lit.and_then(|k| v.slots.get(k));
+    let orb = paint_hub(c, cx, cy, chosen.is_some());
     let rect = (cx - DEAD_R, cy - DEAD_R, DEAD_R * 2.0, DEAD_R * 2.0);
-    c.fill_circle(cx, cy, DEAD_R, p.solid);
-    c.stroke_circle(cx, cy, DEAD_R, p.border, 1.0);
-    match lit.and_then(|k| v.slots.get(k)) {
+    match chosen {
         Some(f) => {
             c.text(f.name, (rect.0 + 8.0, cy - 22.0, rect.2 - 16.0, 22.0), 15.0, 600, p.text, Align::Center);
             c.text(f.hint, (rect.0 + 8.0, cy, rect.2 - 16.0, 18.0), 12.0, 400, p.secondary, Align::Center);
         }
-        None => c.logo(cx - 38.0, cy - 38.0, 76.0, p.text, p.accent),
+        None => {
+            let white = Rgba::solid(0xFFFFFF);
+            let (ink, mark) = if orb { (white, Rgba::solid(0xFFD24A)) } else { (p.text, p.accent) };
+            c.logo(cx - 38.0, cy - 38.0, 76.0, ink, mark);
+        }
     }
     let (page, count) = v.page;
     if count > 1 {
         let x0 = cx - (count - 1) as f32 * 6.0;
+        let (here, other) = if orb && chosen.is_none() {
+            (Rgba::solid(0xFFFFFF), Rgba(0xFFFFFF, 0.45))
+        } else {
+            (p.accent, with_alpha(p.secondary, 0.4))
+        };
         for i in 0..count {
-            c.fill_circle(x0 + i as f32 * 12.0, cy + DEAD_R - 12.0, 3.0, if i == page { p.accent } else { with_alpha(p.secondary, 0.4) });
+            c.fill_circle(x0 + i as f32 * 12.0, cy + DEAD_R - 12.0, 3.0, if i == page { here } else { other });
+        }
+    }
+}
+
+/// The edge of the wheel in each Windows look.
+fn paint_rim(c: &Canvas, cx: f32, cy: f32, r: f32) {
+    let p = &c.g.pal;
+    match p.style {
+        Style::Eleven => c.stroke_circle(cx, cy, r, p.border, 1.0),
+        Style::Ten => c.stroke_circle(cx, cy, r, with_alpha(p.accent, 0.75), 1.5),
+        Style::Seven => {
+            c.stroke_circle(cx, cy, r, Rgba(0x35506E, 0.75), 1.0);
+            c.stroke_circle(cx, cy, r - 1.0, Rgba(0xFFFFFF, 0.9), 1.0);
+        }
+        Style::Xp => {
+            c.stroke_circle(cx, cy, r, Rgba::solid(0x0055E5), 6.0);
+            c.stroke_circle(cx, cy, r - 6.0, Rgba::solid(0x6FA8FF), 1.0);
+        }
+        Style::Classic => bevel_circle(c, cx, cy, r),
+    }
+}
+
+/// The raised Windows 95 edge bent into a circle: lit from the top left.
+fn bevel_circle(c: &Canvas, cx: f32, cy: f32, r: f32) {
+    let rings = [(0xFFFFFF, 0x000000), (0xDFDFDF, 0x808080)];
+    for (i, (top_left, bottom_right)) in rings.into_iter().enumerate() {
+        let r = r - 0.75 - i as f32 * 1.5;
+        for (from, color) in [(225.0, top_left), (45.0, bottom_right)] {
+            let (ax, ay) = polar(cx, cy, from, r);
+            let (bx, by) = polar(cx, cy, from + 180.0, r);
+            c.path(&format!("M{ax:.2} {ay:.2}A{r} {r} 0 0 1 {bx:.2} {by:.2}"), None, Some((Rgba::solid(color), 1.5)));
+        }
+    }
+}
+
+/// The highlight of the slice under the pointer.
+fn paint_lit(c: &Canvas, cx: f32, cy: f32, k: usize) {
+    let p = &c.g.pal;
+    let slice = slice_path(cx, cy, k);
+    match p.style {
+        Style::Eleven => {
+            c.fill_path_rounded(&slice, 4.0, Rgba(p.accent.0, if p.dark { 0.20 } else { 0.13 }));
+            c.path(&accent_arc(cx, cy, k), None, Some((p.accent, 3.5)));
+        }
+        // A flat tile in the accent color.
+        Style::Ten => c.path(&slice, Some(p.accent), None),
+        Style::Seven => {
+            c.fill_path_rounded(&slice, 4.0, Rgba(0x8FC1F5, 0.55));
+            c.path(&slice, None, Some((Rgba::solid(0x4A86C8), 1.0)));
+        }
+        Style::Xp => c.fill_path_rounded(&slice, 3.0, p.select),
+        Style::Classic => c.path(&slice, Some(p.select), None),
+    }
+}
+
+/// The disc in the middle. Returns true when it is a colored orb that needs a white logo.
+fn paint_hub(c: &Canvas, cx: f32, cy: f32, busy: bool) -> bool {
+    let p = &c.g.pal;
+    let disc = (cx - DEAD_R, cy - DEAD_R, DEAD_R * 2.0, DEAD_R * 2.0);
+    // Windows 7 has the blue Start orb, XP the green Start button.
+    let orb = match p.style {
+        Style::Seven => Some((0x6DB3F2, 0x17467F)),
+        Style::Xp => Some((0x6CC25C, 0x256B1C)),
+        _ => None,
+    };
+    match orb {
+        Some((top, bottom)) if !busy => {
+            c.fill_gradient(disc, DEAD_R, Rgba::solid(top), Rgba::solid(bottom));
+            let shine = (cx - DEAD_R * 0.72, cy - DEAD_R + 4.0, DEAD_R * 1.44, DEAD_R * 0.8);
+            c.fill_gradient(shine, DEAD_R * 0.4, Rgba(0xFFFFFF, 0.45), Rgba(0xFFFFFF, 0.04));
+            c.stroke_circle(cx, cy, DEAD_R, Rgba(0xFFFFFF, 0.85), 2.0);
+            true
+        }
+        _ => {
+            c.fill_circle(cx, cy, DEAD_R, if p.style == Style::Classic { p.surface } else { p.solid });
+            match p.style {
+                Style::Classic => bevel_circle(c, cx, cy, DEAD_R),
+                Style::Ten | Style::Seven | Style::Xp => c.stroke_circle(cx, cy, DEAD_R, with_alpha(p.accent, 0.8), 1.5),
+                Style::Eleven => c.stroke_circle(cx, cy, DEAD_R, p.border, 1.0),
+            }
+            orb.is_some()
         }
     }
 }
@@ -323,7 +424,7 @@ pub fn open(cfg: &Config, mode: Mode, t0: std::time::Instant) {
 
         PREV_FG.with(|p| *p.borrow_mut() = GetForegroundWindow().0 as isize);
         note_folders(mode, pt);
-        if cfg.appearance.glass {
+        if cfg.glass() {
             glass::ensure(glass::around_wheel(work, cx, cy, scale));
         }
         let Ok(gfx) = Gfx::for_config(cfg, scale) else { return };
@@ -376,7 +477,7 @@ pub fn open_headless(cfg: &Config) {
     }
     let (work, scale) = popup::cursor_monitor();
     PREV_FG.with(|p| *p.borrow_mut() = unsafe { GetForegroundWindow() }.0 as isize);
-    if cfg.appearance.glass {
+    if cfg.glass() {
         glass::ensure(glass::around_popup(work, scale));
     }
     // Far away, so no slice or disc is ever under the cursor.

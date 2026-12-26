@@ -109,9 +109,9 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
             for r in rows {
                 let rx = x0 + 8.0;
                 if r.selected {
-                    c.fill_rrect((rx, y, pw - 16.0, 44.0), 4.0, p.hover);
-                    c.fill_rrect((rx, y + 14.0, 3.0, 16.0), 1.5, p.accent);
+                    c.select_row((rx, y, pw - 16.0, 44.0), (rx, y + 14.0, 3.0, 16.0));
                 }
+                let (ink, quiet) = c.row_ink(r.selected);
                 let mut kx = rx + 12.0;
                 for (i, d) in r.code.chars().enumerate() {
                     let dim = if i < typed.len() { 0.4 } else { 1.0 };
@@ -120,16 +120,15 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
                 }
                 c.app_icon(r.kind, &r.target, &r.name, rx + 12.0 + 92.0 + 12.0, y + 8.0, 28.0);
                 let nx = rx + 12.0 + 92.0 + 12.0 + 28.0 + 12.0;
-                c.text(&r.name, (nx, y, pw - 16.0 - (nx - rx) - 140.0, 44.0), 14.0, 400, p.text, Align::Left);
+                c.text(&r.name, (nx, y, pw - 16.0 - (nx - rx) - 140.0, 44.0), 14.0, 400, ink, Align::Left);
                 if r.selected {
-                    c.text(if tap() { "Enter to open" } else { "Release 0 to open" }, (x0 + pw - 8.0 - 12.0 - 130.0, y, 130.0, 44.0), 12.0, 400, p.secondary, Align::Right);
+                    c.text(if tap() { "Enter to open" } else { "Release 0 to open" }, (x0 + pw - 8.0 - 12.0 - 130.0, y, 130.0, 44.0), 12.0, 400, quiet, Align::Right);
                 }
                 y += 44.0;
             }
             // Footer.
             let fy = y0 + ph - 38.0;
-            c.fill_rect((x0, fy, pw, 38.0), p.footer);
-            c.fill_rect((x0, fy, pw, 1.0), p.border);
+            c.footer((x0, fy, pw, 38.0));
             c.text(footer, (x0 + 20.0, fy, pw - 40.0, 38.0), 12.0, 400, if *footer_error { p.error } else { p.secondary }, Align::Left);
         }
         Model::Message { typed, title, sub } => {
@@ -146,7 +145,7 @@ pub fn paint(c: &Canvas, m: &Model, alpha: f32) {
     if clip.is_some() {
         c.pop_clip();
     }
-    c.stroke_rrect(rect, 8.0, p.border, 1.0);
+    c.panel_edge(rect, 8.0);
 }
 
 /// Everything a live pop-up owns. Dropping it frees the Direct2D objects and the bitmap.
@@ -218,7 +217,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 fn open_live(cfg: &nonet_core::Config) -> Option<Live> {
     ensure_class();
     let (work, scale) = cursor_monitor();
-    if cfg.appearance.glass {
+    if cfg.glass() {
         crate::glass::ensure(crate::glass::around_popup(work, scale));
     }
     let gfx = Gfx::for_config(cfg, scale).ok()?;

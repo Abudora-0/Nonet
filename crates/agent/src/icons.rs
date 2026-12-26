@@ -54,6 +54,42 @@ pub const WIFI: &[&str] = &["M4 10a12 12 0 0 1 16 0", "M7 13.5a7.5 7.5 0 0 1 10 
 pub const BATTERY: &[&str] = &["M4 8h14v8H4z", "M21 11v2", "M7 11v2M10 11v2"];
 pub const POWER: &[&str] = &["M12 4v8", "M7.5 7a7 7 0 1 0 9 0"];
 
+/// The colorful icon that stands in for a line icon on the older Windows looks.
+pub fn art_name(paths: &[&str]) -> Option<&'static str> {
+    const ART: [(&[&str], &str); 29] = [
+        (SEARCH, "search"),
+        (SWITCH, "switch"),
+        (CLIPBOARD, "clipboard"),
+        (SCREENSHOT, "screenshot"),
+        (APPS, "apps"),
+        (MEDIA, "media"),
+        (SHELF, "shelf"),
+        (NOTE, "note"),
+        (DOWNLOADS, "downloads"),
+        (FOLDERS, "folders"),
+        (FOLDER, "folders"),
+        (MIC, "voice"),
+        (CREATE, "create"),
+        (GAUGE, "usage"),
+        (CHART, "stats"),
+        (KEY, "passwords"),
+        (PAINT, "customize"),
+        (FILE, "file"),
+        (TEXT, "text"),
+        (IMAGE, "image"),
+        (CLOCK, "clock"),
+        (WIFI, "wifi"),
+        (BATTERY, "battery"),
+        (POWER, "power"),
+        (DISK, "disk"),
+        (CPU, "cpu"),
+        (MEMORY, "memory"),
+        (STOP, "stop"),
+        (UNDO, "undo"),
+    ];
+    ART.iter().find(|(p, _)| *p == paths).map(|(_, name)| *name)
+}
+
 /// The wheel icon of a feature id.
 pub fn for_feature(id: &str) -> &'static [&'static str] {
     match id {
@@ -74,5 +110,18 @@ pub fn for_feature(id: &str) -> &'static [&'static str] {
         "passwords" => KEY,
         "customize" => PAINT,
         _ => FILE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_feature_has_colorful_art() {
+        for f in nonet_core::theme::FEATURES {
+            let name = art_name(for_feature(f.id)).unwrap_or_else(|| panic!("{}", f.id));
+            assert!(nonet_core::art::NAMES.contains(&name), "{name}");
+        }
     }
 }

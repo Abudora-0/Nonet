@@ -4,7 +4,7 @@
   "redirects": [
     {
       "source": "/download",
-      "destination": "https://github.com/Abudora-0/Nonet/releases/download/v0.1.4/Nonet-0.1.4-setup.exe",
+      "destination": "https://github.com/Abudora-0/Nonet/releases/download/v0.1.5/Nonet-0.1.5-setup.exe",
       "permanent": false
     }
   ]

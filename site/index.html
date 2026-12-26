@@ -6,7 +6,7 @@
 <title>Nonet: a wheel and a numpad for everything you open</title>
 <meta name="description" content="Nonet is a very light Windows utility. Hold the middle mouse button for a radial wheel, or hold 0 on the numpad and type a short code to launch anything.">
 <meta property="og:title" content="Nonet">
-<meta property="og:description" content="A radial wheel and numpad launch codes for Windows. Under 10 MB, no network, no admin.">
+<meta property="og:description" content="A radial wheel and numpad launch codes for Windows. Under 10 MB, no admin, quiet in the background.">
 <meta property="og:image" content="img/social-card.png">
 <link rel="icon" href="img/nonet.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -43,7 +43,7 @@
       <a class="btn primary" href="/download">Download for Windows</a>
       <a class="btn" href="#wheel-section">How the wheel works</a>
     </div>
-    <small>Version 0.1.4, 5.1 MB. Free and open source. Installs for your account only, no admin rights.</small>
+    <small>Version 0.1.5, 5.3 MB. Free and open source. Installs for your account only, no admin rights.</small>
   </div>
   <div class="stage" id="stage" aria-label="Interactive wheel demo">
     <span class="chip">Live demo</span>
@@ -107,7 +107,7 @@
       <div class="fact"><strong>~6 MB</strong><span>private memory while idle, with a 1.2 MB working set</span></div>
       <div class="fact"><strong>0%</strong><span>idle CPU, measured over 20 seconds</span></div>
       <div class="fact"><strong>20 to 70 ms</strong><span>from trigger to a visible wheel</span></div>
-      <div class="fact"><strong>9 MB</strong><span>installed, agent and settings together</span></div>
+      <div class="fact"><strong>9.5 MB</strong><span>installed, agent and settings together</span></div>
     </div>
     <p class="note">Measured on a Windows 11 development PC with the release build. The wheel and its panels are drawn natively with Direct2D, created when you open them and destroyed afterwards. The settings window is a separate program that only runs while it is open. Numbers from low-end hardware will be added once they are measured.</p>
   </div>
@@ -133,7 +133,7 @@
       <p class="eyebrow">Privacy</p>
       <h2 style="margin-top:12px">Everything stays on this PC.</h2>
       <ul>
-        <li>Nonet makes no network calls.</li>
+        <li>The background program never goes online. Only the icon library in settings downloads, and only icons.</li>
         <li>Clipboard history lives in memory only and is gone when Nonet exits.</li>
         <li>Content that password managers mark as private is never stored.</li>
         <li>Settings, notes and the shelf are plain files in %APPDATA%\Nonet.</li>

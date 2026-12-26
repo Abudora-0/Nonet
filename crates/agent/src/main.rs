@@ -122,7 +122,9 @@ fn preview(args: &[String]) {
     let code = opt("--code").unwrap_or_default();
     let scale = opt("--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let hover = opt("--hover").and_then(|s| s.parse().ok());
-    let pal = nonet_core::theme::resolve(opt("--theme").as_deref().unwrap_or(if dark { "dark" } else { "light" }), dark);
+    let style = nonet_core::theme::style(opt("--style").as_deref().unwrap_or("11"));
+    let theme = opt("--theme").unwrap_or_else(|| if dark { "dark" } else { "light" }.into());
+    let pal = nonet_core::theme::look(style, &theme, dark);
     if args.iter().any(|a| a == "--glass") {
         gfx::PREVIEW_GLASS.store(true, std::sync::atomic::Ordering::Relaxed);
         let (w, h) = unsafe {
@@ -202,7 +204,9 @@ fn apply_config(hwnd: HWND) {
         }
         if cfg.wheel.hotkey_enabled {
             if let Some((mods, vk)) = hotkey::parse(&cfg.wheel.hotkey) {
-                let _ = RegisterHotKey(Some(hwnd), HOTKEY_WHEEL, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk);
+                if RegisterHotKey(Some(hwnd), HOTKEY_WHEEL, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk).is_err() {
+                    notice(&format!("{} is taken", cfg.wheel.hotkey), "Another app uses it. Pick another in Nonet settings.");
+                }
             }
         }
     }
@@ -221,6 +225,13 @@ fn first_run() {
     let _ = cfg.save();
     app::with(|a| a.cfg = cfg);
     open_settings("general");
+}
+
+/// What must not be lost or left behind when Nonet stops.
+fn shutdown() {
+    let _ = voice::stop();
+    screentime::save();
+    clipboard::clear_secret();
 }
 
 /// Starts a one-shot or repeating timer on the main window.
@@ -629,23 +640,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     launch::open(&nonet_core::paths::data_dir().to_string_lossy(), "");
                 }
                 tray::ID_EXIT => {
-                    let _ = voice::stop();
-                    screentime::save();
-                    clipboard::clear_secret();
-                    tray::remove(hwnd);
-                    PostQuitMessage(0);
+                    let _ = DestroyWindow(hwnd);
                 }
                 _ => {}
             }
             LRESULT(0)
         }
         WM_ENDSESSION if wp.0 != 0 => {
-            // Windows is shutting down: keep the running memo and today's screen time.
-            let _ = voice::stop();
-            screentime::save();
+            shutdown();
             LRESULT(0)
         }
+        // Exit in the tray menu, and the installer or uninstaller closing the window.
         WM_DESTROY => {
+            shutdown();
             tray::remove(hwnd);
             PostQuitMessage(0);
             LRESULT(0)

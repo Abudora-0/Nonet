@@ -1,4 +1,4 @@
-use crate::util::{pcwstr, wide};
+use crate::util::wide;
 use windows::core::w;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ,
@@ -24,6 +24,5 @@ pub fn apply(enabled: bool) {
             let _ = RegDeleteValueW(key, w!("Nonet"));
         }
         let _ = RegCloseKey(key);
-        let _ = pcwstr; // keep import used in all cfgs
     }
 }

@@ -1,12 +1,16 @@
 #![windows_subsystem = "windows"]
 
-use nonet_core::{codes, customize, templates, theme, vault, Config, Kind, Shortcut};
+mod http;
+mod library;
+
+use nonet_core::{art, codes, customize, templates, theme, vault, Config, Kind, Shortcut};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, FindWindowW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetPropW, ShowWindow, SystemParametersInfoW, GetPropW, RemovePropW,
@@ -435,11 +439,34 @@ fn color_rgba(c: theme::Rgba) -> slint::Color {
     slint::Color::from_argb_u8((c.1 * 255.0).round() as u8, (c.0 >> 16) as u8, (c.0 >> 8) as u8, c.0 as u8)
 }
 
-/// Points the window colors at a theme. The first three follow the built-in light and dark values.
-fn apply_theme(ui: &AppWindow, id: &str) {
+/// Points the window at a Windows look and a color theme. The first three themes follow the
+/// built-in light and dark values, unless the look brings its own colors.
+/// Sidebar icons of the older looks, in page number order.
+const PAGE_ART: [&str; 11] = ["general", "wheel", "numpad", "clipboard", "search", "shelf", "appearance", "features", "create", "customize", "passwords"];
+
+fn apply_art(t: &Theme, style: theme::Style) {
+    let scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
+    let mut px = (22.0 * scale).round() as u32;
+    if style == theme::Style::Classic {
+        // Pixel art only stays sharp at its own sizes.
+        px = ((px + 4) / 16).max(1) * 16;
+    }
+    let images: Vec<slint::Image> = PAGE_ART
+        .iter()
+        .filter_map(|name| art::render(style, name, px))
+        .map(|i| slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&i.to_rgba(), i.w, i.h)))
+        .collect();
+    t.set_art(ModelRc::new(VecModel::from(images)));
+    t.set_art_size(px as f32 / scale);
+}
+
+fn apply_theme(ui: &AppWindow, id: &str, style: &str) {
     let t = ui.global::<Theme>();
+    let style = theme::style(style);
+    apply_art(&t, style);
+    t.set_look(theme::STYLES.iter().position(|s| s.style == style).unwrap_or(0) as i32);
     match id {
-        "light" | "dark" | "system" => {
+        "light" | "dark" | "system" if !style.own_colors() => {
             t.set_custom(false);
             t.set_mode(match id {
                 "light" => 1,
@@ -448,7 +475,7 @@ fn apply_theme(ui: &AppWindow, id: &str) {
             });
         }
         _ => {
-            let p = theme::resolve(id, false);
+            let p = theme::look(style, id, false);
             t.set_custom(true);
             t.set_custom_dark(p.dark);
             t.set_c_bg(color_rgba(p.bg));
@@ -498,6 +525,9 @@ fn sync_pages(ui: &AppWindow, cfg: &Config) {
     g.set_codes_run_on(if cfg.wheel.codes_run_on == "enter" { 1 } else { 0 });
     g.set_theme_choice(theme_index(&cfg.appearance.theme));
     g.set_glass(cfg.appearance.glass);
+    g.set_style_choice(theme::style_index(&cfg.appearance.style) as i32);
+    let styles: Vec<SharedString> = theme::STYLES.iter().map(|s| s.name.into()).collect();
+    g.set_styles(ModelRc::new(VecModel::from(styles)));
     let cards: Vec<ThemeCard> = theme::THEMES
         .iter()
         .map(|t| {
@@ -712,7 +742,15 @@ thread_local! {
     static ICON_ITEMS: RefCell<Vec<IconItem>> = const { RefCell::new(Vec::new()) };
     static ICON_CURRENT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     static SECRETS: RefCell<Vec<vault::Entry>> = const { RefCell::new(Vec::new()) };
+    static FOUND: RefCell<Vec<library::Entry>> = const { RefCell::new(Vec::new()) };
+    /// Colors given to folders while the window is open, so a symbol goes on the same color.
+    static FOLDER_COLORS: RefCell<std::collections::HashMap<std::path::PathBuf, u32>> = RefCell::new(std::collections::HashMap::new());
 }
+
+/// Counts searches, so answers to an earlier one are dropped.
+static SEARCH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const RESULTS: usize = 36;
+const PICTURE_WORKERS: usize = 4;
 
 fn icon_kind(p: &std::path::Path) -> Kind {
     if p.is_dir() { Kind::Folder } else { Kind::App }
@@ -725,8 +763,8 @@ fn load_icon_items() {
     }
     ICON_ITEMS.with(|i| {
         let mut i = i.borrow_mut();
-        // Folders picked by hand stay until the window closes.
-        list.extend(i.drain(..).filter(|x| x.place == "Folder"));
+        // Items picked by hand stay until the window closes.
+        list.extend(i.drain(..).filter(|x| x.place == "Folder" || x.place == "Shortcut"));
         *i = list;
     });
 }
@@ -755,7 +793,117 @@ fn show_icons(ui: &AppWindow) {
         if let Some((_, a)) = current {
             g.set_icon_name(a.name.clone().into());
             g.set_icon_changed(customize::is_changed(&a.path));
+            g.set_icon_is_folder(a.path.is_dir());
         }
+    });
+}
+
+fn current_icon_path() -> Option<std::path::PathBuf> {
+    ICON_CURRENT.with(|c| c.get()).and_then(|i| ICON_ITEMS.with(|l| l.borrow().get(i).map(|a| a.path.clone())))
+}
+
+fn slint_image(p: &customize::Picture) -> slint::Image {
+    slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&p.rgba, p.size, p.size))
+}
+
+/// Searches the online library on a worker thread.
+fn search_library(ui: &AppWindow, query: &str) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let search = SEARCH.fetch_add(1, SeqCst) + 1;
+    let g = ui.global::<Settings>();
+    FOUND.with(|f| f.borrow_mut().clear());
+    g.set_library(ModelRc::default());
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        g.set_library_status("Type a name to search for.".into());
+        return;
+    }
+    g.set_library_status("Searching...".into());
+    let weak = ui.as_weak();
+    let folder = current_icon_path().is_some_and(|p| p.is_dir());
+    std::thread::spawn(move || {
+        let found = library::index().map(|all| library::search(&all, &query, RESULTS, folder).into_iter().cloned().collect::<Vec<_>>());
+        let _ = slint::invoke_from_event_loop(move || {
+            if search == SEARCH.load(SeqCst) {
+                if let Some(ui) = weak.upgrade() {
+                    show_found(&ui, search, found);
+                }
+            }
+        });
+    });
+}
+
+/// Lists what a search found, then fills in the pictures as they arrive.
+fn show_found(ui: &AppWindow, search: usize, found: Result<Vec<library::Entry>, String>) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let g = ui.global::<Settings>();
+    let found = match found {
+        Ok(f) if !f.is_empty() => f,
+        Ok(_) => return g.set_library_status("Nothing found. Try another word, such as music or work.".into()),
+        Err(e) => return g.set_library_status(e.into()),
+    };
+    g.set_library_status("Click an icon to use it.".into());
+    let rows: Vec<LibraryRow> = found
+        .iter()
+        .map(|e| LibraryRow { title: e.title.clone().into(), source: e.collection().into(), icon: Default::default(), ready: false })
+        .collect();
+    g.set_library(ModelRc::new(VecModel::from(rows)));
+    FOUND.with(|f| *f.borrow_mut() = found.clone());
+
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(found.into_iter().enumerate().collect::<std::collections::VecDeque<_>>()));
+    for _ in 0..PICTURE_WORKERS {
+        let (queue, weak) = (queue.clone(), ui.as_weak());
+        std::thread::spawn(move || {
+            while search == SEARCH.load(SeqCst) {
+                let next = queue.lock().unwrap().pop_front();
+                let Some((row, entry)) = next else { break };
+                let Ok(picture) = library::picture(&entry, None) else { continue };
+                let small = picture.shrink(96);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    use slint::Model;
+                    let Some(ui) = weak.upgrade() else { return };
+                    let model = ui.global::<Settings>().get_library();
+                    if search != SEARCH.load(SeqCst) {
+                        return;
+                    }
+                    if let Some(mut data) = model.row_data(row) {
+                        data.icon = slint_image(&small);
+                        data.ready = true;
+                        model.set_row_data(row, data);
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// Gives the chosen folder or shortcut an icon from the library.
+fn use_library_icon(ui: &AppWindow, row: usize) {
+    let Some(entry) = FOUND.with(|f| f.borrow().get(row).cloned()) else { return };
+    let Some(path) = current_icon_path() else { return };
+    let g = ui.global::<Settings>();
+    let on_folder = path.is_dir() && g.get_folder_style() == 0;
+    let color = FOLDER_COLORS.with(|c| c.borrow().get(&path).copied());
+    // White reads on a colored folder, dark amber on the usual yellow one.
+    let bare = on_folder.then_some(if color.is_some() { 0xFFFFFF } else { 0x7A5200 });
+    g.set_icon_failed(false);
+    g.set_icon_status("Getting it...".into());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let picture = library::picture(&entry, bare);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            // The choice may have moved while the picture was on its way.
+            if current_icon_path().as_deref() != Some(path.as_path()) {
+                return;
+            }
+            change_icon(&ui, "Changed.", |p| {
+                let picture = picture?;
+                let picture = if on_folder { customize::folder_with(&picture, color).ok_or("Could not draw the folder.")? } else { picture };
+                customize::use_picture(p, &picture)
+            });
+        });
     });
 }
 
@@ -770,6 +918,48 @@ fn change_icon(ui: &AppWindow, done: &str, f: impl FnOnce(&std::path::Path) -> R
     g.set_icon_failed(result.is_err());
     g.set_icon_status(result.err().unwrap_or_else(|| done.to_string()).into());
     show_icons(ui);
+}
+
+/// Puts a folder or shortcut in the Icons list and returns its place there.
+fn add_item(p: std::path::PathBuf) -> usize {
+    ICON_ITEMS.with(|l| {
+        let mut l = l.borrow_mut();
+        l.iter().position(|a| a.path == p).unwrap_or_else(|| {
+            let (place, name) = if p.is_dir() {
+                ("Folder", default_name(Kind::Folder, &p.to_string_lossy()))
+            } else {
+                ("Shortcut", p.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+            };
+            l.push(IconItem { name, place, path: p });
+            l.len() - 1
+        })
+    })
+}
+
+/// Selects what the wheel's Customize panel asked for, if anything.
+fn take_wanted_item(ui: &AppWindow) {
+    let file = nonet_core::paths::data_dir().join(customize::WANTED_ITEM);
+    let Ok(path) = std::fs::read_to_string(&file) else { return };
+    let _ = std::fs::remove_file(&file);
+    let path = std::path::PathBuf::from(path);
+    if path.exists() {
+        // The page may not have listed anything yet.
+        load_icon_items();
+        let at = add_item(path);
+        choose_icon_item(ui, at);
+    }
+}
+
+/// Selects an item and looks up icons that go with its name.
+fn choose_icon_item(ui: &AppWindow, i: usize) {
+    let Some(name) = ICON_ITEMS.with(|l| l.borrow().get(i).map(|a| a.name.clone())) else { return };
+    ICON_CURRENT.with(|c| c.set(Some(i)));
+    let g = ui.global::<Settings>();
+    g.set_icon_status("".into());
+    let name = name.trim_end_matches(" - Shortcut").to_string();
+    g.set_library_query(name.as_str().into());
+    show_icons(ui);
+    search_library(ui, &name);
 }
 
 fn show_secrets(ui: &AppWindow) {
@@ -841,13 +1031,18 @@ fn setup_icons_and_passwords(ui: &AppWindow) {
     let weak = ui.as_weak();
     g.on_icon_pick(move |i| {
         let ui = weak.unwrap();
-        ICON_CURRENT.with(|c| c.set(Some(i as usize)));
-        ui.global::<Settings>().set_icon_status("".into());
-        show_icons(&ui);
+        choose_icon_item(&ui, i as usize);
     });
+    let weak = ui.as_weak();
+    g.on_library_search(move |query| search_library(&weak.unwrap(), &query));
+    let weak = ui.as_weak();
+    g.on_library_pick(move |i| use_library_icon(&weak.unwrap(), i as usize));
     let weak = ui.as_weak();
     g.on_icon_color(move |i| {
         let Some(c) = customize::COLORS.get(i as usize) else { return };
+        if let Some(path) = current_icon_path().filter(|p| p.is_dir()) {
+            FOLDER_COLORS.with(|f| f.borrow_mut().insert(path, c.rgb));
+        }
         change_icon(&weak.unwrap(), &format!("{} it is.", c.name), |p| if p.is_dir() { customize::color_folder(p, c) } else { customize::color_link(p, c) });
     });
     let weak = ui.as_weak();
@@ -929,7 +1124,8 @@ fn main() {
     if let Some(page) = flag("--page") {
         ui.set_page(page_number(&page));
     }
-    apply_theme(&ui, &flag("--theme").unwrap_or_else(|| cfg.appearance.theme.clone()));
+    let style = flag("--style").unwrap_or_else(|| cfg.appearance.style.clone());
+    apply_theme(&ui, &flag("--theme").unwrap_or_else(|| cfg.appearance.theme.clone()), &style);
 
     let st = Rc::new(RefCell::new(St {
         cfg,
@@ -1118,7 +1314,7 @@ fn main() {
                 let mut s = st.borrow_mut();
                 match key.as_str() {
                     "middle_hold_ms" => s.cfg.wheel.middle_hold_ms = v.clamp(80, 1000) as u32,
-                    "max_items" => s.cfg.clipboard.max_items = v.clamp(1, 100) as usize,
+                    "max_items" => s.cfg.clipboard.max_items = v.clamp(5, 100) as usize,
                     "max_image_mb" => s.cfg.clipboard.max_image_mb = v.clamp(1, 64) as usize,
                     "recent_count" => s.cfg.search.recent_count = v.clamp(1, 20) as usize,
                     "numpad_mode" => s.cfg.numpad.mode = ["either", "hold", "tap", "direct"][v.clamp(0, 3) as usize].into(),
@@ -1127,7 +1323,12 @@ fn main() {
                     "theme" => {
                         let id = theme::THEMES[v.clamp(0, theme::THEMES.len() as i32 - 1) as usize].id;
                         s.cfg.appearance.theme = id.into();
-                        apply_theme(&ui, id);
+                        apply_theme(&ui, id, &s.cfg.appearance.style);
+                    }
+                    "style" => {
+                        let id = theme::STYLES[v.clamp(0, theme::STYLES.len() as i32 - 1) as usize].id;
+                        s.cfg.appearance.style = id.into();
+                        apply_theme(&ui, &s.cfg.appearance.theme, id);
                     }
                     _ => {}
                 }
@@ -1275,16 +1476,9 @@ fn main() {
                 }
                 "icon-folder" => {
                     if let Some(p) = rfd::FileDialog::new().set_title("Choose a folder to customize").pick_folder() {
-                        let at = ICON_ITEMS.with(|l| {
-                            let mut l = l.borrow_mut();
-                            l.iter().position(|a| a.path == p).unwrap_or_else(|| {
-                                l.push(IconItem { name: default_name(Kind::Folder, &p.to_string_lossy()), place: "Folder", path: p });
-                                l.len() - 1
-                            })
-                        });
-                        ICON_CURRENT.with(|c| c.set(Some(at)));
-                        ui.global::<Settings>().set_icon_status("".into());
+                        let at = add_item(p);
                         show_icons(&ui);
+                        choose_icon_item(&ui, at);
                     }
                 }
                 "icon-picture" => {
@@ -1297,7 +1491,12 @@ fn main() {
                         change_icon(&ui, "Changed.", |p| if p.is_dir() { customize::picture_folder(p, &pic) } else { customize::picture_link(p, &pic) });
                     }
                 }
-                "icon-restore" => change_icon(&ui, "The original is back.", customize::restore),
+                "icon-restore" => {
+                    if let Some(path) = current_icon_path() {
+                        FOLDER_COLORS.with(|f| f.borrow_mut().remove(&path));
+                    }
+                    change_icon(&ui, "The original is back.", customize::restore);
+                }
                 "close-apps" => ui.global::<Settings>().set_apps_open(false),
                 "add-pinned" => {
                     if let Some(p) = pick_program("Pin an app") {
@@ -1507,12 +1706,18 @@ fn main() {
 
     setup_icons_and_passwords(&ui);
     g.invoke_page_opened(ui.get_page());
+    if screenshot.is_none() && ui.get_page() == 9 {
+        take_wanted_item(&ui);
+    }
     let page_timer = slint::Timer::default();
     {
         let weak = ui.as_weak();
         page_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(250), move || {
             if let (Some(ui), Some(p)) = (weak.upgrade(), wished_page()) {
                 ui.set_page(p);
+                if p == 9 {
+                    take_wanted_item(&ui);
+                }
             }
         });
     }
@@ -1523,6 +1728,12 @@ fn main() {
             ui.global::<Settings>().invoke_act("open-apps".into());
         }
         let weak = ui.as_weak();
+        if let Some(i) = flag("--pick").and_then(|i| i.parse().ok()) {
+            choose_icon_item(&ui, i);
+        }
+        if let Some(dir) = flag("--folder") {
+            choose_icon_item(&ui, add_item(dir.into()));
+        }
         let wait = flag("--wait").and_then(|w| w.parse().ok()).unwrap_or(900);
         slint::Timer::single_shot(std::time::Duration::from_millis(wait), move || {
             if let Some(ui) = weak.upgrade() {

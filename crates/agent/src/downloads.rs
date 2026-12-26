@@ -117,7 +117,9 @@ fn cutoff() -> SystemTime {
 
 fn newest(mut list: Vec<Found>) -> Vec<Found> {
     list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    list.dedup_by(|a, b| a.0 == b.0);
+    // A file that changed since the last scan is listed twice, with two dates. The newer one stays.
+    let mut seen = HashSet::new();
+    list.retain(|f| seen.insert(f.0.clone()));
     list.truncate(SHOWN);
     list
 }
@@ -266,6 +268,14 @@ mod tests {
         let mb = 1024 * 1024;
         assert!(looks_downloaded("Movie.MKV", 900 * mb) && looks_downloaded("vlc-setup.exe", 45 * mb));
         assert!(!looks_downloaded("game.exe", 400 * mb) && !looks_downloaded("small.zip", mb) && !looks_downloaded("notes.txt", 50 * mb));
+    }
+
+    #[test]
+    fn a_changed_file_is_listed_once() {
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(60);
+        let list = newest(vec![("a".into(), old, 1), ("b".into(), now, 2), ("a".into(), now, 3)]);
+        assert_eq!(list.iter().map(|f| f.2).collect::<Vec<_>>(), [3, 2]);
     }
 
     #[test]

@@ -620,14 +620,13 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
     c.shadow(Shadow::RRect(rect, 8.0), 12.0, 32.0, 0.20);
     c.panel_fill(rect, 8.0, if p.dark { 0.96 } else { 0.97 });
     let clip = c.push_clip_rrect(rect, 8.0);
+    let titled = ct.input.is_none() && p.style.title_bar() > 0.0;
 
     // Header: a search box, or the panel title.
     match &ct.input {
         Some(placeholder) => {
             let bx = (x0 + 8.0, y0 + 8.0, w - 16.0, 36.0);
-            c.fill_rrect(bx, 4.0, p.solid);
-            c.stroke_rrect(bx, 4.0, p.border, 1.0);
-            c.fill_rrect((bx.0 + 4.0, bx.1 + bx.3 - 2.0, bx.2 - 8.0, 2.0), 1.0, p.accent);
+            c.field(bx);
             c.icon(crate::icons::SEARCH, bx.0 + 10.0, bx.1 + 8.0, 20.0, p.secondary, 1.5);
             let avail = bx.2 - 48.0;
             let mut shown: &str = query;
@@ -645,6 +644,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
                 c.fill_rect((bx.0 + 38.0 + tw + 1.0, bx.1 + 9.0, 1.0, 18.0), p.text);
             }
         }
+        None if titled => c.title_bar(rect, &ct.title, &ct.meta),
         None => {
             c.text(&ct.title, (x0 + 20.0, y0 + 10.0, w - 40.0, 32.0), 15.0, 600, p.text, Align::Left);
             c.text(&ct.meta, (x0 + w - 20.0 - 160.0, y0 + 10.0, 160.0, 32.0), 12.0, 400, p.secondary, Align::Right);
@@ -655,9 +655,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
     let ry = y0 + HEADER_H;
     if let Some(text) = &ct.area {
         let bx = (x0 + 8.0, ry, w - 16.0, AREA_H - 4.0);
-        c.fill_rrect(bx, 4.0, p.solid);
-        c.stroke_rrect(bx, 4.0, p.border, 1.0);
-        c.fill_rrect((bx.0 + 4.0, bx.1 + bx.3 - 2.0, bx.2 - 8.0, 2.0), 1.0, p.accent);
+        c.field(bx);
         let inner = (bx.0 + 12.0, bx.1 + 10.0, bx.2 - 24.0, bx.3 - 22.0);
         if text.is_empty() {
             c.text("Type your note", (inner.0, inner.1, inner.2, 22.0), 14.0, 400, p.secondary, Align::Left);
@@ -678,16 +676,20 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
                 c.fill_rrect((x0 + 8.0, y + 2.0, w - 16.0, ROW_H - 4.0), 4.0, with_alpha(p.accent, 0.12));
             }
             if lit {
-                c.fill_rrect((x0 + 8.0, y + 2.0, w - 16.0, ROW_H - 4.0), 4.0, p.hover);
-                c.fill_rrect((x0 + 8.0, y + 14.0, 3.0, 20.0), 1.5, p.accent);
+                c.select_row((x0 + 8.0, y + 2.0, w - 16.0, ROW_H - 4.0), (x0 + 8.0, y + 14.0, 3.0, 20.0));
             }
+            let (ink, quiet) = c.row_ink(lit);
+            let solid = lit && p.style.solid_select();
             let ix = x0 + 20.0;
             let iy = y + (ROW_H - 32.0) / 2.0;
             match &row.icon {
                 IconSpec::Shell { kind, target, name } => c.app_icon(*kind, target, name, ix, iy, 32.0),
                 IconSpec::Glyph(g) => {
-                    c.fill_rrect((ix, iy, 32.0, 32.0), 6.0, p.hover);
-                    c.icon(g, ix + 6.0, iy + 6.0, 20.0, p.text, 1.5);
+                    // Colorful art needs no tile behind it.
+                    if !crate::icons::art_name(g).is_some_and(|n| c.art(n, (ix + 2.0, iy + 2.0, 28.0, 28.0))) {
+                        c.fill_rrect((ix, iy, 32.0, 32.0), 6.0, p.hover);
+                        c.icon(g, ix + 6.0, iy + 6.0, 20.0, ink, 1.5);
+                    }
                 }
                 IconSpec::Swatch(rgb) => {
                     let color = Rgba::solid(*rgb);
@@ -704,27 +706,27 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
             let tw = w - (tx - x0) - 16.0 - right_w;
             // A title with nothing under it sits in the middle of the row.
             let ty = if row.sub.is_empty() && bar.is_none() { y + 14.0 } else { y + 5.0 };
-            c.text(&row.title, (tx, ty, tw, 20.0), 14.0, 400, p.text, Align::Left);
-            c.text(&row.sub, (tx, y + 24.0, tw, 18.0), 12.0, 400, p.secondary, Align::Left);
+            c.text(&row.title, (tx, ty, tw, 20.0), 14.0, 400, ink, Align::Left);
+            c.text(&row.sub, (tx, y + 24.0, tw, 18.0), 12.0, 400, quiet, Align::Left);
             if let Some(b) = bar {
                 let (by, bw) = (y + 32.0, tw - 8.0);
-                c.fill_rrect((tx, by, bw, 5.0), 2.5, p.hover);
-                c.fill_rrect((tx, by, (bw * b.min(1.0)).max(5.0), 5.0), 2.5, if b > 0.9 { p.error } else { p.accent });
+                let fill = if solid { p.on_select } else if b > 0.9 { p.error } else { p.accent };
+                c.fill_rrect((tx, by, bw, 5.0), 2.5, with_alpha(ink, 0.12));
+                c.fill_rrect((tx, by, (bw * b.min(1.0)).max(5.0), 5.0), 2.5, fill);
             }
             if row.removable {
                 if lit {
-                    c.icon(crate::icons::CLOSE, x0 + w - 16.0 - 24.0, y + (ROW_H - 16.0) / 2.0, 16.0, p.secondary, 1.5);
+                    c.icon(crate::icons::CLOSE, x0 + w - 16.0 - 24.0, y + (ROW_H - 16.0) / 2.0, 16.0, quiet, 1.5);
                 }
             } else if right_w > 0.0 {
-                c.text(&row.right, (x0 + w - 16.0 - right_w, y, right_w, ROW_H), 12.0, 400, p.secondary, Align::Right);
+                c.text(&row.right, (x0 + w - 16.0 - right_w, y, right_w, ROW_H), 12.0, 400, quiet, Align::Right);
             }
         }
     }
 
     // Footer.
     let fy = y0 + h - FOOTER_H;
-    c.fill_rect((x0, fy, w, FOOTER_H), p.footer);
-    c.fill_rect((x0, fy, w, 1.0), p.border);
+    c.footer((x0, fy, w, FOOTER_H));
     // Says there is more below, without a scroll bar.
     let more = top + MAX_ROWS < ct.rows.len();
     if more {
@@ -735,7 +737,7 @@ fn paint(c: &Canvas, ct: &Content, query: &str, (w, h): (f32, f32), m: &Marks) {
     if clip.is_some() {
         c.pop_clip();
     }
-    c.stroke_rrect(rect, 8.0, p.border, 1.0);
+    c.panel_edge(rect, 8.0);
 }
 
 fn with_live<R>(f: impl FnOnce(&mut Live) -> R) -> Option<R> {
@@ -780,7 +782,23 @@ pub fn on_hover(x: i32, y: i32) {
     });
 }
 
+/// True on the close button that XP and 95 panels have in their title bar.
+fn on_close_box(live: &Live, x: i32, y: i32) -> bool {
+    let style = live.gfx.pal.style;
+    if style.title_bar() == 0.0 || live.content.input.is_some() {
+        return false;
+    }
+    let s = live.gfx.scale;
+    let (lx, ly) = ((x - live.pos.0) as f32 / s, (y - live.pos.1) as f32 / s);
+    let (bx, by, bw, bh) = close_box(style, (0.0, 0.0, W, 0.0));
+    lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh
+}
+
 pub fn on_click(x: i32, y: i32) {
+    if with_live(|l| on_close_box(l, x, y)).unwrap_or(false) {
+        close();
+        return;
+    }
     let hit = with_live(|l| row_at(l, x, y)).flatten();
     crate::trace!("panel click {} {} row {:?}", x, y, hit);
     if let Some(i) = hit {
@@ -994,6 +1012,9 @@ fn activate(idx: usize, ctrl: bool) {
             crate::search::activate(idx, ctrl);
         }
         Kind::Clipboard => {
+            if with_live(|l| l.content.rows.is_empty()).unwrap_or(true) {
+                return;
+            }
             let rows = chosen(idx);
             crate::close_wheel();
             crate::clipboard::paste(&rows);
@@ -1018,6 +1039,9 @@ fn activate(idx: usize, ctrl: bool) {
         Kind::Shelf | Kind::Downloads => {
             const AT_ONCE: usize = 10;
             let files = files_of(kind, &chosen(idx));
+            if files.is_empty() {
+                return;
+            }
             crate::close_wheel();
             for f in files.iter().take(AT_ONCE) {
                 crate::launch::open(f, "");

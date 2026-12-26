@@ -198,7 +198,7 @@ fn paint(c: &Canvas, v: &View) {
     let rect = (MARGIN, MARGIN, W, H);
     c.shadow(Shadow::RRect(rect, 14.0), 8.0, 24.0, 0.22);
     c.panel_fill(rect, 14.0, if p.dark { 0.97 } else { 0.98 });
-    c.stroke_rrect(rect, 14.0, p.border, 1.0);
+    c.panel_edge(rect, 14.0);
     let red = Rgba::solid(if p.dark { 0xFF6B70 } else { 0xD13438 });
     let mid = MARGIN + H / 2.0;
     c.fill_circle(MARGIN + 22.0, mid, 5.0, if v.paused { p.secondary } else { with_alpha(red, 0.45 + 0.55 * v.beat) });

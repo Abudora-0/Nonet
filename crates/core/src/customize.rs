@@ -15,6 +15,9 @@ pub struct Color {
     pub rgb: u32,
 }
 
+/// The wheel leaves the path of a chosen item here for the Icons page to pick up.
+pub const WANTED_ITEM: &str = "customize.txt";
+
 pub const COLORS: [Color; 10] = [
     Color { id: "red", name: "Red", rgb: 0xE5484D },
     Color { id: "orange", name: "Orange", rgb: 0xF2762E },
@@ -102,7 +105,34 @@ fn put(out: &mut [u8], size: u32, x: u32, y: u32, sum: [f32; 4], count: f32) {
 }
 
 impl Picture {
-    fn shrink(&self, size: u32) -> Picture {
+    /// Any straight alpha RGBA picture, fitted into the square icons are made from.
+    pub fn from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Picture> {
+        (w > 0 && h > 0 && rgba.len() == (w * h * 4) as usize).then(|| square(w, h, rgba))
+    }
+
+    /// Draws `top` over this picture, scaled to `side` pixels with its corner at (x, y).
+    fn lay(&mut self, top: &Picture, x: u32, y: u32, side: u32) {
+        let top = top.shrink(side);
+        for ty in 0..side.min(self.size.saturating_sub(y)) {
+            for tx in 0..side.min(self.size.saturating_sub(x)) {
+                let from = ((ty * side + tx) * 4) as usize;
+                let to = (((y + ty) * self.size + x + tx) * 4) as usize;
+                let (a, under) = (top.rgba[from + 3] as f32 / 255.0, self.rgba[to + 3] as f32 / 255.0);
+                let out = a + under * (1.0 - a);
+                if out <= 0.0 {
+                    continue;
+                }
+                for c in 0..3 {
+                    let mixed = top.rgba[from + c] as f32 * a + self.rgba[to + c] as f32 * under * (1.0 - a);
+                    self.rgba[to + c] = (mixed / out).round().clamp(0.0, 255.0) as u8;
+                }
+                self.rgba[to + 3] = (out * 255.0).round() as u8;
+            }
+        }
+    }
+
+    /// The picture scaled down to `size` pixels a side.
+    pub fn shrink(&self, size: u32) -> Picture {
         if size == self.size {
             return self.clone();
         }
@@ -251,12 +281,38 @@ fn hashed(prefix: &str, p: &Picture) -> String {
     format!("{prefix}-{h:016x}")
 }
 
-/// The Windows folder icon in one of the colors.
-pub fn folder_picture(rgb: u32) -> Option<Picture> {
+/// The plain Windows folder icon.
+fn windows_folder() -> Option<Picture> {
     let dir = icons_dir();
     std::fs::create_dir_all(&dir).ok()?;
     let i = icon::load_path(&dir.to_string_lossy(), FULL)?;
-    Some(square(i.w, i.h, &i.to_rgba()).tint(rgb))
+    Some(square(i.w, i.h, &i.to_rgba()))
+}
+
+/// The Windows folder icon in one of the colors.
+pub fn folder_picture(rgb: u32) -> Option<Picture> {
+    Some(windows_folder()?.tint(rgb))
+}
+
+/// The Windows folder with a symbol on its front.
+pub fn folder_with(symbol: &Picture, color: Option<u32>) -> Option<Picture> {
+    let mut folder = windows_folder()?;
+    if let Some(rgb) = color {
+        folder = folder.tint(rgb);
+    }
+    // The front flap sits a little below the middle.
+    let side = FULL * 44 / 100;
+    folder.lay(symbol, (FULL - side) / 2, FULL * 36 / 100, side);
+    Some(folder)
+}
+
+/// Gives a folder or a shortcut a picture that is already in memory.
+pub fn use_picture(path: &Path, p: &Picture) -> Result<(), String> {
+    if path.is_dir() {
+        set_folder(path, &write_ico(&hashed("library", p), p)?)
+    } else {
+        set_link(path, "library", p)
+    }
 }
 
 // Backups
@@ -487,6 +543,15 @@ mod tests {
         let at = |x: usize, y: usize| p.rgba[(y * 256 + x) * 4 + 3];
         assert_eq!((at(128, 5), at(128, 128), at(3, 128)), (0, 255, 255));
         assert_eq!(p.rgba[(128 * 256 + 128) * 4..][..3], [10, 20, 30]);
+    }
+
+    #[test]
+    fn a_symbol_is_laid_over_the_picture_under_it() {
+        let mut p = flat([200, 0, 0, 255]);
+        p.lay(&flat([0, 200, 0, 255]), 100, 100, 56);
+        let at = |x: usize, y: usize| p.rgba[(y * 256 + x) * 4..][..3].to_vec();
+        assert_eq!(at(128, 128), [0, 200, 0]);
+        assert_eq!(at(90, 128), [200, 0, 0]);
     }
 
     #[test]

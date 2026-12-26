@@ -234,6 +234,11 @@ pub fn start() -> Result<PathBuf, String> {
         }
         Err(_) => {
             STOP.store(true, SeqCst);
+            // The device may still open later, so clear away whatever it writes.
+            std::thread::spawn(move || {
+                let _ = worker.join();
+                let _ = std::fs::remove_file(path);
+            });
             Err("The microphone did not answer.".into())
         }
     }

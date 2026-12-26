@@ -17,7 +17,8 @@ It must feel like a built-in Windows feature and run well on budget PCs.
 - `crates/core`: config, code matching and theme tokens shared by both.
 - `crates/setup`: tiny no-admin installer.
 - Targets: idle RAM under 15 MB, idle CPU about 0%, wheel visible under 100 ms, installed size under 10 MB.
-- No admin rights, no network calls, DPI aware. Data lives in %APPDATA%\Nonet.
+- No admin rights, DPI aware. Data lives in %APPDATA%\Nonet.
+- The agent makes no network calls. Only the settings window goes online, and only for the icon library on the Icons page (cdn.jsdelivr.net).
 - Off in full-screen apps and games.
 - Accepted limit: triggers may not work while an admin window has focus.
 
@@ -25,6 +26,7 @@ It must feel like a built-in Windows feature and run well on budget PCs.
 - Native Windows 11 look, calm and professional. Follows Windows light/dark mode.
 - Font: Segoe UI Variable. Light accent #5B3FC4, dark accent #B9A6FF.
 - Tokens live in `crates/core/src/theme.rs`. Keep the agent and settings UI in sync with them.
+- Windows styles (11, 8 and 10, 7, XP, 95) are separate from color themes. 7, XP and 95 bring their own colors.
 - Logo source of truth: `assets/nonet.svg`. Generate icons with `node tools/make-icons.mjs`.
 
 ## Milestones

@@ -21,8 +21,8 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-5B3FC4">
   <img alt="Platform: Windows 11 and 10" src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4">
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-5B3FC4">
-  <img alt="Installed size under 10 MB" src="https://img.shields.io/badge/installed-9%20MB-5B3FC4">
-  <img alt="No network calls" src="https://img.shields.io/badge/network-none-5B3FC4">
+  <img alt="Installed size under 10 MB" src="https://img.shields.io/badge/installed-under%2010%20MB-5B3FC4">
+  <img alt="Goes online only for the icon library" src="https://img.shields.io/badge/network-icon%20library%20only-5B3FC4">
 </p>
 
 <p align="center">
@@ -78,7 +78,7 @@ A page of the wheel holds eight slices, clockwise from the top, and there are tw
 | Usage | Processor, memory and disk space, and the five programs that use the most memory, updated every second while it is open. |
 | Stats | Screen time today and the apps you used most, the network and its speed, data used, battery, and time since the last start. |
 | Passwords | The few passwords you type all the time. Enter copies one and clears it from the clipboard after 30 seconds, Ctrl+Enter pastes it for you. |
-| Customize | Colors or your own picture for the folders and shortcuts selected in Explorer, with the original one click away. The Icons page of the settings does the same for apps pinned to the taskbar and on the Desktop. |
+| Customize | Colors or your own picture for the folders and shortcuts selected in Explorer, with the original one click away. From there you can also jump to the icon library for the selected folder. The Icons page of the settings does the same for apps pinned to the taskbar and on the Desktop, and searches about 10,000 free icons for the one you picked. A library icon can replace a folder or sit on its front. |
 
 Typing a numpad code while the wheel is open runs it when you release the button or press Enter, depending on a setting.
 
@@ -94,7 +94,7 @@ Press numpad / anywhere and a search box opens, separate from the wheel. It look
 
 ## Settings
 
-Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders under Where things are saved on the Features page. The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
+Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders under Where things are saved on the Features page. The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. A separate Windows style setting dresses the wheel, the pop-ups and this window as Windows 11, 8 and 10, 7, XP or 95. Every style but 11 also has its own set of colorful icons. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
 
 <p align="center">
   <img src="assets/screens/settings-numpad.png" alt="The Numpad page of the settings window" width="640">
@@ -103,7 +103,7 @@ Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders unde
 
 ## Install
 
-[Download `Nonet-0.1.4-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+[Download `Nonet-0.1.5-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 
@@ -128,13 +128,15 @@ Numbers from the release build on a Windows 11 development PC:
 | Idle memory (private) | under 15 MB | 6 MB (1.2 MB working set) |
 | Idle CPU | about 0% | 0% over 20 s |
 | Wheel visible after trigger | under 100 ms | 20 to 70 ms |
-| Installed size | under 10 MB | 9.4 MB |
+| Installed size | under 10 MB | 9.5 MB |
 
 Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these checks.
 
 ## Privacy and limits
 
-- Nonet makes no network calls and needs no admin rights.
+- The always-on program makes no network calls, and nothing needs admin rights.
+- The settings window goes online for one thing, the icon library on the Icons page. It downloads three icon lists and the pictures it shows from cdn.jsdelivr.net. Searches are matched on your PC, but that site can see which pictures were fetched.
+- The library draws from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) (Apache 2.0), [Simple Icons](https://simpleicons.org/) (CC0) and [Lucide](https://lucide.dev/) (ISC). App logos belong to their owners.
 - Recent downloads are found by scanning your user folders and the top levels of your drives for a few seconds in the background when the panel opens, and only while it is open. Outside the Downloads folder, a file counts when it carries Windows' downloaded-from-the-internet mark, or when it is a video, archive, disk image or installer of 20 MB or more.
 - Passwords are encrypted with your Windows account in `%APPDATA%\Nonet\passwords.bin`, are never drawn on screen by the wheel, and stay out of the clipboard histories of Nonet and Windows. Any program you run under your account could still decrypt them, so keep important ones in a full password manager.
 - Screen time is one line per app per day in `%APPDATA%\Nonet\screen-time.toml`, kept for 30 days, and only counted while Stats is on the wheel.
@@ -158,7 +160,7 @@ Low-end hardware has not been measured yet. `tools/measure.ps1` repeats these ch
 | `site` | The landing page. |
 | `tools` | End-to-end test scripts, the performance check and the icon generator. |
 
-The Appearance page has twelve themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
+The Appearance page has five Windows styles, twelve themes and a Liquid glass option. Glass blurs the screen behind the wheel once when it opens, so nothing runs while it is idle. Design tokens live in `crates/core/src/theme.rs`. The logo source is `assets/nonet.svg`, and `node tools/make-icons.mjs` regenerates the icons.
 
 The end-to-end scripts in `tools` drive the real hooks with injected input and need an unlocked desktop, for example `powershell -STA -File tools\test-wheel.ps1`.
 

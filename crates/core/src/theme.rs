@@ -13,9 +13,89 @@ impl Rgba {
     }
 }
 
+/// Which Windows the wheel, the pop-ups and the settings look like. Separate from the color theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Eleven,
+    Ten,
+    Seven,
+    Xp,
+    Classic,
+}
+
+pub struct StyleInfo {
+    pub style: Style,
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+pub const STYLES: [StyleInfo; 5] = [
+    StyleInfo { style: Style::Eleven, id: "11", name: "Windows 11" },
+    StyleInfo { style: Style::Ten, id: "10", name: "Windows 8 and 10" },
+    StyleInfo { style: Style::Seven, id: "7", name: "Windows 7" },
+    StyleInfo { style: Style::Xp, id: "xp", name: "Windows XP" },
+    StyleInfo { style: Style::Classic, id: "95", name: "Windows 95" },
+];
+
+pub fn style_index(id: &str) -> usize {
+    STYLES.iter().position(|s| s.id == id).unwrap_or(0)
+}
+
+/// Unknown ids mean the Windows 11 look.
+pub fn style(id: &str) -> Style {
+    STYLES[style_index(id)].style
+}
+
+impl Style {
+    /// The older looks come with their own colors, so the color theme does not apply.
+    pub fn own_colors(self) -> bool {
+        matches!(self, Style::Seven | Style::Xp | Style::Classic)
+    }
+
+    pub fn font(self) -> &'static str {
+        match self {
+            Style::Eleven => "Segoe UI Variable Text",
+            Style::Ten | Style::Seven => "Segoe UI",
+            Style::Xp => "Tahoma",
+            Style::Classic => "Microsoft Sans Serif",
+        }
+    }
+
+    /// Height of the title bar on pop-ups. Only XP and 95 draw one.
+    pub fn title_bar(self) -> f32 {
+        match self {
+            Style::Xp => 30.0,
+            Style::Classic => 24.0,
+            _ => 0.0,
+        }
+    }
+
+    /// The corner radius this look uses where Windows 11 would use `r`.
+    pub fn radius(self, r: f32) -> f32 {
+        match self {
+            Style::Eleven => r,
+            Style::Ten | Style::Classic => 0.0,
+            Style::Seven => r.min(6.0),
+            Style::Xp => r.min(7.0),
+        }
+    }
+
+    /// A chosen row or slice is filled with a strong color and its text turns white.
+    pub fn solid_select(self) -> bool {
+        matches!(self, Style::Xp | Style::Classic)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
+    pub style: Style,
     pub dark: bool,
+    /// Fill of a chosen row, and the text on it.
+    pub select: Rgba,
+    pub on_select: Rgba,
+    /// The two ends of a title bar.
+    pub title: Rgba,
+    pub title_end: Rgba,
     pub surface: Rgba,
     pub solid: Rgba,
     pub border: Rgba,
@@ -37,7 +117,12 @@ pub struct Palette {
 }
 
 pub const LIGHT: Palette = Palette {
+    style: Style::Eleven,
     dark: false,
+    select: Rgba(0x000000, 0.055),
+    on_select: Rgba::solid(0x1A1A1A),
+    title: Rgba::solid(0x5B3FC4),
+    title_end: Rgba::solid(0x5B3FC4),
     surface: Rgba(0xF9F9F9, 0.93),
     solid: Rgba::solid(0xFFFFFF),
     border: Rgba(0x000000, 0.10),
@@ -58,7 +143,12 @@ pub const LIGHT: Palette = Palette {
 };
 
 pub const DARK: Palette = Palette {
+    style: Style::Eleven,
     dark: true,
+    select: Rgba(0xFFFFFF, 0.075),
+    on_select: Rgba::solid(0xFFFFFF),
+    title: Rgba::solid(0xB9A6FF),
+    title_end: Rgba::solid(0xB9A6FF),
     surface: Rgba(0x2C2C2C, 0.94),
     solid: Rgba::solid(0x323232),
     border: Rgba(0xFFFFFF, 0.10),
@@ -77,6 +167,94 @@ pub const DARK: Palette = Palette {
     field: Rgba(0xFFFFFF, 0.06),
     on_accent: Rgba::solid(0x1A1A1A),
 };
+
+/// Windows 7: white and pale blue with a steel frame.
+const SEVEN: Palette = Palette {
+    style: Style::Seven,
+    surface: Rgba(0xF4F8FD, 0.96),
+    border: Rgba(0x2B4A6F, 0.35),
+    text: Rgba::solid(0x0C1C2E),
+    secondary: Rgba::solid(0x4A5A6E),
+    hover: Rgba(0x3399FF, 0.12),
+    accent: Rgba::solid(0x1560B0),
+    footer: Rgba::solid(0xDCE7F5),
+    keycap_edge: Rgba::solid(0x707070),
+    folder: Rgba::solid(0x9A6B00),
+    bg: Rgba::solid(0xE3ECF7),
+    card: Rgba::solid(0xFFFFFF),
+    card_alt: Rgba::solid(0xF7FAFE),
+    select: Rgba::solid(0xCBE3F9),
+    on_select: Rgba::solid(0x0C1C2E),
+    title: Rgba::solid(0xDDEBFA),
+    title_end: Rgba::solid(0xB9D1EA),
+    ..LIGHT
+};
+
+/// Windows XP, the Luna theme: beige windows with a blue frame.
+const XP: Palette = Palette {
+    style: Style::Xp,
+    surface: Rgba(0xECE9D8, 1.0),
+    border: Rgba::solid(0xACA899),
+    text: Rgba::solid(0x000000),
+    secondary: Rgba::solid(0x4A4A42),
+    hover: Rgba(0x316AC5, 0.12),
+    accent: Rgba::solid(0x0A50C8),
+    footer: Rgba::solid(0xECE9D8),
+    keycap_edge: Rgba::solid(0x003C74),
+    folder: Rgba::solid(0x9A6B00),
+    bg: Rgba::solid(0xECE9D8),
+    card: Rgba::solid(0xFFFFFF),
+    card_alt: Rgba::solid(0xF6F4EC),
+    select: Rgba::solid(0x316AC5),
+    on_select: Rgba::solid(0xFFFFFF),
+    title: Rgba::solid(0x0058E6),
+    title_end: Rgba::solid(0x2A86F8),
+    ..LIGHT
+};
+
+/// Windows 95: the gray desktop, navy highlight and hard edges.
+const CLASSIC: Palette = Palette {
+    style: Style::Classic,
+    surface: Rgba(0xC0C0C0, 1.0),
+    border: Rgba::solid(0x808080),
+    text: Rgba::solid(0x000000),
+    secondary: Rgba::solid(0x262626),
+    hover: Rgba(0x000000, 0.08),
+    accent: Rgba::solid(0x000080),
+    footer: Rgba::solid(0xC0C0C0),
+    keycap_edge: Rgba::solid(0x000000),
+    ok: Rgba::solid(0x005A00),
+    error: Rgba::solid(0x8B0000),
+    folder: Rgba::solid(0x6B4A00),
+    bg: Rgba::solid(0xC0C0C0),
+    card: Rgba::solid(0xC0C0C0),
+    card_alt: Rgba::solid(0xC0C0C0),
+    solid: Rgba::solid(0xFFFFFF),
+    select: Rgba::solid(0x000080),
+    on_select: Rgba::solid(0xFFFFFF),
+    title: Rgba::solid(0x000080),
+    title_end: Rgba::solid(0x000080),
+    ..LIGHT
+};
+
+/// The colors for a Windows look with a color theme.
+pub fn look(style: Style, theme: &str, system_dark: bool) -> Palette {
+    match style {
+        Style::Eleven => resolve(theme, system_dark),
+        Style::Ten => {
+            let p = resolve(theme, system_dark);
+            Palette {
+                style,
+                surface: Rgba(p.surface.0, 0.98),
+                select: Rgba(p.accent.0, if p.dark { 0.32 } else { 0.20 }),
+                ..p
+            }
+        }
+        Style::Seven => SEVEN,
+        Style::Xp => XP,
+        Style::Classic => CLASSIC,
+    }
+}
 
 pub fn palette(dark: bool) -> Palette {
     if dark { DARK } else { LIGHT }
@@ -124,6 +302,9 @@ fn tinted(base: Palette, bg: u32, card: u32, card_alt: u32, surface: u32, solid:
         text: Rgba::solid(text),
         secondary: Rgba::solid(secondary),
         accent: Rgba::solid(accent),
+        title: Rgba::solid(accent),
+        title_end: Rgba::solid(accent),
+        on_select: Rgba::solid(text),
         bg: Rgba::solid(bg),
         card: Rgba::solid(card),
         card_alt: Rgba::solid(card_alt),
@@ -244,6 +425,29 @@ mod tests {
                 assert_eq!(p.accent.0, t.accent, "{}", t.id);
             }
         }
+    }
+
+    #[test]
+    fn every_look_has_readable_text() {
+        fn lum(c: u32) -> f32 {
+            let f = |v: u32| {
+                let x = v as f32 / 255.0;
+                if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * f(c >> 16 & 255) + 0.7152 * f(c >> 8 & 255) + 0.0722 * f(c & 255)
+        }
+        let ratio = |a: Rgba, b: Rgba| (lum(a.0).max(lum(b.0)) + 0.05) / (lum(a.0).min(lum(b.0)) + 0.05);
+        for s in STYLES.iter() {
+            let p = look(s.style, "system", false);
+            assert_eq!(p.style, s.style, "{}", s.id);
+            assert_eq!(style(s.id), s.style);
+            assert!(ratio(p.text, p.surface) >= 7.0, "{} text", s.id);
+            assert!(ratio(p.secondary, p.surface) >= 4.5, "{} secondary", s.id);
+            if s.style.solid_select() {
+                assert!(ratio(p.on_select, p.select) >= 4.5, "{} selection", s.id);
+            }
+        }
+        assert_eq!(style("nope"), Style::Eleven);
     }
 
     #[test]
