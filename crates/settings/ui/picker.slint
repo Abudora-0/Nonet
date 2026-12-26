@@ -9,7 +9,7 @@ export component AppPicker inherits Rectangle {
     Rectangle {
         width: min(560px, parent.width - 80px);
         height: min(620px, parent.height - 80px);
-        border-radius: Theme.r(10px);
+        border-radius: 10px;
         background: Theme.card;
         border-width: 1px;
         border-color: Theme.border;
@@ -41,7 +41,7 @@ export component AppPicker inherits Rectangle {
                     padding-right: 12px;
                     for a[i] in Settings.apps: Rectangle {
                         height: 48px;
-                        border-radius: Theme.r(6px);
+                        border-radius: 6px;
                         background: ta.has-hover ? Theme.hover : transparent;
                         Tile { x: 10px; y: 8px; letter: a.letter; tint: a.tint; icon: a.icon; has-icon: a.has-icon; size: 32px; }
                         Text {

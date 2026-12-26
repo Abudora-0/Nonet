@@ -13,7 +13,7 @@ component NavItem inherits Rectangle {
     in property <bool> active;
     callback clicked;
     height: 40px;
-    border-radius: Theme.r(5px);
+    border-radius: 5px;
     // On XP the list sits on the blue task pane, so it is white there.
     property <color> ink: Theme.look == 3 || (Theme.look == 4 && root.active) ? #FFFFFF : Theme.text;
     background: !root.active ? (ta.has-hover ? (Theme.look == 3 ? #FFFFFF22 : Theme.hover) : transparent)
@@ -28,11 +28,13 @@ component NavItem inherits Rectangle {
         y: 11px;
         width: 3px;
         height: 18px;
-        border-radius: Theme.r(2px);
+        border-radius: 2px;
         background: Theme.accent;
     }
-    if Theme.look == 0: Icon { x: 14px; y: 11px; d: root.d; size: 18px; tint: root.ink; }
-    if Theme.look != 0: Image {
+    // Older looks show a Windows icon, and the line icon where this Windows has none.
+    property <bool> pictured: Theme.look != 0 && Theme.art[root.page].width > 0;
+    if !root.pictured: Icon { x: 14px; y: 11px; d: root.d; size: 18px; tint: root.ink; }
+    if root.pictured: Image {
         x: 23px - self.width / 2;
         y: (parent.height - self.height) / 2;
         width: Theme.art-size;
@@ -136,7 +138,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 horizontal-stretch: 1;
                 background: Theme.pane;
-                border-top-left-radius: Theme.r(10px);
+                border-top-left-radius: 10px;
                 border-width: 1px;
                 border-color: Theme.border;
                 VerticalLayout {

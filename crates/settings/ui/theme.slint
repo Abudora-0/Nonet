@@ -43,10 +43,5 @@ export global Theme {
     out property <color> edge: #8A8A8A;
     out property <color> ok: custom ? c-ok : dark ? #6CCB5F : #0F6B0F;
     out property <color> error: custom ? c-error : dark ? #FF99A4 : #B3261E;
-    out property <string> font: look == 4 ? "Microsoft Sans Serif" : look == 3 ? "Tahoma" : look == 0 ? "Segoe UI Variable Text" : "Segoe UI";
-
-    // Corners: 10 and 95 are square, 7 and XP only slightly round.
-    public pure function r(v: length) -> length {
-        return look == 0 ? v : (look == 1 || look == 4) ? 0px : min(v, 5px);
-    }
+    out property <string> font: "Segoe UI Variable Text";
 }

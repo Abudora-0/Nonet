@@ -26,7 +26,7 @@ export component Keycap inherits Rectangle {
     width: cap-w;
     height: cap-h;
     background: Theme.field;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     border-width: 1px;
     border-color: Theme.border;
     Rectangle {
@@ -34,7 +34,7 @@ export component Keycap inherits Rectangle {
         y: parent.height - 3px;
         width: parent.width - 6px;
         height: 2px;
-        border-radius: Theme.r(1px);
+        border-radius: 1px;
         background: root.accent-edge ? Theme.accent : Theme.edge;
     }
     Text {
@@ -58,7 +58,7 @@ export component Tile inherits Rectangle {
     in property <length> size: 32px;
     width: size;
     height: size;
-    border-radius: Theme.r(6px);
+    border-radius: 6px;
     background: root.has-icon ? transparent : Theme.hover;
     if root.has-icon: Image {
         source: root.icon;
@@ -76,19 +76,6 @@ export component Tile inherits Rectangle {
     }
 }
 
-// The hard 3D edge of Windows 95: raised like a button, or sunken like a text box.
-export component Bevel inherits Rectangle {
-    in property <bool> raised: true;
-    Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: root.raised ? #FFFFFF : #808080; }
-    Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: root.raised ? #FFFFFF : #808080; }
-    Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: root.raised ? #000000 : #FFFFFF; }
-    Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height; background: root.raised ? #000000 : #FFFFFF; }
-    Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 1px; background: root.raised ? #DFDFDF : #000000; }
-    Rectangle { x: 1px; y: 1px; width: 1px; height: parent.height - 2px; background: root.raised ? #DFDFDF : #000000; }
-    Rectangle { x: 1px; y: parent.height - 2px; width: parent.width - 2px; height: 1px; background: root.raised ? #808080 : #DFDFDF; }
-    Rectangle { x: parent.width - 2px; y: 1px; width: 1px; height: parent.height - 2px; background: root.raised ? #808080 : #DFDFDF; }
-}
-
 // What a button looks like in each Windows.
 export component ButtonFace inherits Rectangle {
     in property <bool> primary;
@@ -96,17 +83,15 @@ export component ButtonFace inherits Rectangle {
     in property <bool> down;
     in property <bool> usable: true;
     property <color> main: !root.usable ? Theme.hover : root.down ? Theme.accent.with-alpha(0.8) : root.hovered ? Theme.accent.with-alpha(0.9) : Theme.accent;
-    border-radius: Theme.r(4px);
-    background: Theme.look == 4 ? #C0C0C0
-        : Theme.look == 3 ? @linear-gradient(180deg, root.down ? #E3E0D0 : #FFFFFF 0%, root.down ? #F4F2E8 : #E6E3D4 100%)
+    border-radius: 4px;
+    background: Theme.look == 3 ? @linear-gradient(180deg, root.down ? #E3E0D0 : #FFFFFF 0%, root.down ? #F4F2E8 : #E6E3D4 100%)
         : Theme.look == 2 ? @linear-gradient(180deg, root.hovered ? #EAF6FD : #F4F4F4 0%, root.hovered ? #BEE6FD : #EBEBEB 48%, root.hovered ? #A7D9F5 : #DDDDDD 52%, root.hovered ? #9BD0F0 : #CFCFCF 100%)
         : root.primary ? root.main
         : root.down || root.hovered ? Theme.hover : Theme.field;
-    border-width: Theme.look == 4 ? 0px : Theme.look == 0 && root.primary ? 0px : 1px;
+    border-width: (Theme.look == 0 || Theme.look == 4) && root.primary ? 0px : 1px;
     border-color: Theme.look == 3 ? (root.hovered || root.primary ? #E59700 : #003C74)
         : Theme.look == 2 ? (root.hovered || root.primary ? #3C7FB1 : #707070)
         : root.primary ? Theme.accent : Theme.border;
-    if Theme.look == 4: Bevel { width: parent.width; height: parent.height; raised: !root.down; }
 }
 
 export component NSwitch inherits Rectangle {
@@ -115,37 +100,14 @@ export component NSwitch inherits Rectangle {
     // changes the value from outside keeps the switch in step.
     in property <bool> controlled: false;
     callback toggled(bool);
-    property <bool> box: Theme.look >= 2;
     width: 40px;
     height: 20px;
     border-radius: 10px;
-    background: root.box ? transparent : root.checked ? Theme.accent : transparent;
+    background: root.checked ? Theme.accent : transparent;
     animate background { duration: 140ms; easing: ease-out; }
-    border-width: root.box || root.checked ? 0px : 1px;
+    border-width: root.checked ? 0px : 1px;
     border-color: Theme.edge;
-    if root.box: Rectangle {
-        x: parent.width - 18px;
-        y: 2px;
-        width: 16px;
-        height: 16px;
-        background: #FFFFFF;
-        border-width: Theme.look == 4 ? 0px : 1px;
-        border-color: Theme.look == 3 ? #1D5180 : #8E8F8F;
-        if Theme.look == 4: Bevel { width: parent.width; height: parent.height; raised: false; }
-        if root.checked: Path {
-            x: 2px;
-            y: 2px;
-            width: 12px;
-            height: 12px;
-            viewbox-width: 12;
-            viewbox-height: 12;
-            commands: "M2 6l3 3 5-6";
-            stroke: Theme.look == 3 ? #21A121 : #000000;
-            stroke-width: 2px;
-            fill: transparent;
-        }
-    }
-    if !root.box: Rectangle {
+    Rectangle {
         width: 12px;
         height: 12px;
         border-radius: 6px;
@@ -185,9 +147,10 @@ export component PrimaryButton inherits Rectangle {
         text: root.text;
         font-family: Theme.font;
         font-size: 14px;
-        font-weight: Theme.look >= 2 ? 600 : 400;
-        // The old buttons are pale, so their text stays dark.
-        color: !root.enabled ? Theme.secondary : Theme.look >= 2 ? #000000 : Theme.on-accent;
+        property <bool> pale: Theme.look == 2 || Theme.look == 3;
+        font-weight: self.pale ? 600 : 400;
+        // The 7 and XP buttons are pale, so their text stays dark.
+        color: !root.enabled ? Theme.secondary : self.pale ? #000000 : Theme.on-accent;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -228,7 +191,7 @@ export component LinkButton inherits Rectangle {
     callback clicked;
     width: label.preferred-width + 12px;
     height: 28px;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     background: ta.has-hover ? Theme.hover : transparent;
     label := Text {
         text: root.text;
@@ -251,7 +214,7 @@ export component IconButton inherits Rectangle {
     callback clicked;
     width: 32px;
     height: 32px;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     background: ta.has-hover ? Theme.hover : transparent;
     Icon {
         d: root.d;
@@ -280,17 +243,16 @@ export component Field inherits Rectangle {
     callback edited(string);
     callback accepted;
     height: 34px;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     background: Theme.field;
-    border-width: Theme.look == 4 ? 0px : 1px;
-    border-color: Theme.look == 3 ? #7F9DB9 : Theme.look >= 1 && input.has-focus ? Theme.accent : Theme.border;
-    if Theme.look == 4: Bevel { width: parent.width; height: parent.height; raised: false; }
+    border-width: 1px;
+    border-color: Theme.look == 3 ? #7F9DB9 : Theme.look >= 1 && Theme.look < 4 && input.has-focus ? Theme.accent : Theme.border;
     Rectangle {
         x: 2px;
         y: parent.height - 2px;
         width: parent.width - 4px;
         height: input.has-focus ? 2px : 1px;
-        visible: root.underline && Theme.look == 0;
+        visible: root.underline && (Theme.look == 0 || Theme.look == 4);
         background: input.has-focus ? Theme.accent : Theme.edge;
     }
     HorizontalLayout {
@@ -351,7 +313,7 @@ export component Field inherits Rectangle {
 
 export component Card inherits Rectangle {
     background: Theme.card;
-    border-radius: Theme.r(8px);
+    border-radius: 8px;
     border-width: 1px;
     border-color: Theme.border;
 }
@@ -362,7 +324,7 @@ export component SettingRow inherits Rectangle {
     in property <string> help;
     height: root.help == "" ? 52px : 64px;
     background: Theme.card;
-    border-radius: Theme.r(6px);
+    border-radius: 6px;
     border-width: 1px;
     border-color: Theme.border;
     HorizontalLayout {
@@ -424,7 +386,7 @@ export component NScroll inherits Rectangle {
         animate opacity { duration: 200ms; }
         x: root.width - 5px;
         width: 3px;
-        border-radius: Theme.r(1.5px);
+        border-radius: 1.5px;
         background: Theme.secondary.with-alpha(0.4);
         height: max(28px, root.height * root.height / max(flick.content-height, 1px));
         y: (root.height - self.height) * (-flick.content-y) / max(flick.content-height - root.height, 1px);

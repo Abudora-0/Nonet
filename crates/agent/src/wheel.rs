@@ -138,13 +138,7 @@ pub fn paint(c: &Canvas, v: &View) {
         let deg = k as f32 * 45.0 + 22.5;
         let (ax, ay) = polar(cx, cy, deg, INNER_R + 10.0);
         let (bx, by) = polar(cx, cy, deg, OUTER_R - 10.0);
-        if p.style == Style::Classic {
-            // A groove: a shadow line with a light one beside it.
-            c.line(ax, ay, bx, by, Rgba::solid(0x808080), 1.0);
-            c.line(ax + 1.0, ay + 1.0, bx + 1.0, by + 1.0, Rgba::solid(0xFFFFFF), 1.0);
-        } else {
-            c.line(ax, ay, bx, by, Rgba(p.border.0, p.border.1 * 0.7), 1.0);
-        }
+        c.line(ax, ay, bx, by, Rgba(p.border.0, p.border.1 * 0.7), 1.0);
     }
 
     let lit = v.hover.or(v.selected);
@@ -199,30 +193,13 @@ pub fn paint(c: &Canvas, v: &View) {
 fn paint_rim(c: &Canvas, cx: f32, cy: f32, r: f32) {
     let p = &c.g.pal;
     match p.style {
-        Style::Eleven => c.stroke_circle(cx, cy, r, p.border, 1.0),
+        Style::Eleven | Style::Classic => c.stroke_circle(cx, cy, r, p.border, 1.0),
         Style::Ten => c.stroke_circle(cx, cy, r, with_alpha(p.accent, 0.75), 1.5),
         Style::Seven => {
             c.stroke_circle(cx, cy, r, Rgba(0x35506E, 0.75), 1.0);
             c.stroke_circle(cx, cy, r - 1.0, Rgba(0xFFFFFF, 0.9), 1.0);
         }
-        Style::Xp => {
-            c.stroke_circle(cx, cy, r, Rgba::solid(0x0055E5), 6.0);
-            c.stroke_circle(cx, cy, r - 6.0, Rgba::solid(0x6FA8FF), 1.0);
-        }
-        Style::Classic => bevel_circle(c, cx, cy, r),
-    }
-}
-
-/// The raised Windows 95 edge bent into a circle: lit from the top left.
-fn bevel_circle(c: &Canvas, cx: f32, cy: f32, r: f32) {
-    let rings = [(0xFFFFFF, 0x000000), (0xDFDFDF, 0x808080)];
-    for (i, (top_left, bottom_right)) in rings.into_iter().enumerate() {
-        let r = r - 0.75 - i as f32 * 1.5;
-        for (from, color) in [(225.0, top_left), (45.0, bottom_right)] {
-            let (ax, ay) = polar(cx, cy, from, r);
-            let (bx, by) = polar(cx, cy, from + 180.0, r);
-            c.path(&format!("M{ax:.2} {ay:.2}A{r} {r} 0 0 1 {bx:.2} {by:.2}"), None, Some((Rgba::solid(color), 1.5)));
-        }
+        Style::Xp => c.stroke_circle(cx, cy, r, Rgba::solid(0x0055E5), 2.0),
     }
 }
 
@@ -241,8 +218,7 @@ fn paint_lit(c: &Canvas, cx: f32, cy: f32, k: usize) {
             c.fill_path_rounded(&slice, 4.0, Rgba(0x8FC1F5, 0.55));
             c.path(&slice, None, Some((Rgba::solid(0x4A86C8), 1.0)));
         }
-        Style::Xp => c.fill_path_rounded(&slice, 3.0, p.select),
-        Style::Classic => c.path(&slice, Some(p.select), None),
+        Style::Xp | Style::Classic => c.fill_path_rounded(&slice, 4.0, p.select),
     }
 }
 
@@ -265,11 +241,10 @@ fn paint_hub(c: &Canvas, cx: f32, cy: f32, busy: bool) -> bool {
             true
         }
         _ => {
-            c.fill_circle(cx, cy, DEAD_R, if p.style == Style::Classic { p.surface } else { p.solid });
+            c.fill_circle(cx, cy, DEAD_R, p.solid);
             match p.style {
-                Style::Classic => bevel_circle(c, cx, cy, DEAD_R),
                 Style::Ten | Style::Seven | Style::Xp => c.stroke_circle(cx, cy, DEAD_R, with_alpha(p.accent, 0.8), 1.5),
-                Style::Eleven => c.stroke_circle(cx, cy, DEAD_R, p.border, 1.0),
+                Style::Eleven | Style::Classic => c.stroke_circle(cx, cy, DEAD_R, p.border, 1.0),
             }
             orb.is_some()
         }

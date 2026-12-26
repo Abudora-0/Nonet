@@ -446,18 +446,19 @@ const PAGE_ART: [&str; 11] = ["general", "wheel", "numpad", "clipboard", "search
 
 fn apply_art(t: &Theme, style: theme::Style) {
     let scale = unsafe { GetDpiForSystem() } as f32 / 96.0;
-    let mut px = (22.0 * scale).round() as u32;
-    if style == theme::Style::Classic {
-        // Pixel art only stays sharp at its own sizes.
-        px = ((px + 4) / 16).max(1) * 16;
+    let px = (22.0 * scale).round() as u32;
+    let icons: Vec<_> = PAGE_ART.iter().map(|name| art::render(style, name, px)).collect();
+    if let Some(first) = icons.iter().flatten().next() {
+        t.set_art_size(first.w as f32 / scale);
     }
-    let images: Vec<slint::Image> = PAGE_ART
+    let images: Vec<slint::Image> = icons
         .iter()
-        .filter_map(|name| art::render(style, name, px))
-        .map(|i| slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&i.to_rgba(), i.w, i.h)))
+        .map(|icon| match icon {
+            Some(i) => slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&i.to_rgba(), i.w, i.h)),
+            None => Default::default(),
+        })
         .collect();
     t.set_art(ModelRc::new(VecModel::from(images)));
-    t.set_art_size(px as f32 / scale);
 }
 
 fn apply_theme(ui: &AppWindow, id: &str, style: &str) {

@@ -52,31 +52,11 @@ impl Style {
         matches!(self, Style::Seven | Style::Xp | Style::Classic)
     }
 
-    pub fn font(self) -> &'static str {
-        match self {
-            Style::Eleven => "Segoe UI Variable Text",
-            Style::Ten | Style::Seven => "Segoe UI",
-            Style::Xp => "Tahoma",
-            Style::Classic => "Microsoft Sans Serif",
-        }
-    }
-
     /// Height of the title bar on pop-ups. Only XP and 95 draw one.
     pub fn title_bar(self) -> f32 {
         match self {
-            Style::Xp => 30.0,
-            Style::Classic => 24.0,
+            Style::Xp | Style::Classic => 30.0,
             _ => 0.0,
-        }
-    }
-
-    /// The corner radius this look uses where Windows 11 would use `r`.
-    pub fn radius(self, r: f32) -> f32 {
-        match self {
-            Style::Eleven => r,
-            Style::Ten | Style::Classic => 0.0,
-            Style::Seven => r.min(6.0),
-            Style::Xp => r.min(7.0),
         }
     }
 
@@ -212,7 +192,7 @@ const XP: Palette = Palette {
     ..LIGHT
 };
 
-/// Windows 95: the gray desktop, navy highlight and hard edges.
+/// Windows 95: the gray windows and navy highlight.
 const CLASSIC: Palette = Palette {
     style: Style::Classic,
     surface: Rgba(0xC0C0C0, 1.0),
@@ -222,7 +202,7 @@ const CLASSIC: Palette = Palette {
     hover: Rgba(0x000000, 0.08),
     accent: Rgba::solid(0x000080),
     footer: Rgba::solid(0xC0C0C0),
-    keycap_edge: Rgba::solid(0x000000),
+    keycap_edge: Rgba::solid(0x808080),
     ok: Rgba::solid(0x005A00),
     error: Rgba::solid(0x8B0000),
     folder: Rgba::solid(0x6B4A00),

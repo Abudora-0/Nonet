@@ -164,16 +164,17 @@ export global Settings {
 export component Heading inherits Rectangle {
     in property <string> title;
     vertical-stretch: 0;
-    height: Theme.solid ? 34px : label.preferred-height;
+    height: Theme.solid ? 40px : label.preferred-height;
+    border-radius: 8px;
     // XP and 95 put the name in a title bar.
     background: Theme.look == 4 ? #000080 : Theme.look == 3 ? @linear-gradient(180deg, #2A86F8 0%, #0058E6 100%) : transparent;
     label := Text {
-        x: Theme.solid ? 10px : 0px;
+        x: Theme.solid ? 14px : 0px;
         width: parent.width - self.x;
         height: parent.height;
         text: root.title;
-        font-size: Theme.solid ? 16px : 28px;
-        font-weight: Theme.solid ? 700 : 600;
+        font-size: Theme.solid ? 18px : 28px;
+        font-weight: 600;
         color: Theme.solid ? #FFFFFF : Theme.text;
         vertical-alignment: center;
     }
@@ -200,7 +201,7 @@ export component Segmented inherits Rectangle {
     in property <int> current;
     callback picked(int);
     height: 34px;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     border-width: 1px;
     border-color: Theme.border;
     background: Theme.field;
@@ -208,7 +209,7 @@ export component Segmented inherits Rectangle {
         padding: 2px;
         spacing: 2px;
         for o[i] in root.options: Rectangle {
-            border-radius: Theme.r(3px);
+            border-radius: 3px;
             min-width: 76px;
             background: i == root.current ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.hover : transparent;
             HorizontalLayout {
@@ -240,7 +241,7 @@ export component Stepper inherits Rectangle {
     callback changed(int);
     height: 34px;
     width: 148px;
-    border-radius: Theme.r(4px);
+    border-radius: 4px;
     border-width: 1px;
     border-color: Theme.border;
     background: Theme.field;
@@ -268,7 +269,7 @@ export component Stepper inherits Rectangle {
 component Note inherits Rectangle {
     in property <string> text;
     background: Theme.accent.with-alpha(0.08);
-    border-radius: Theme.r(6px);
+    border-radius: 6px;
     border-width: 1px;
     border-color: Theme.accent.with-alpha(0.25);
     height: t.preferred-height + 24px;
@@ -388,7 +389,7 @@ export component WheelPage inherits VerticalLayout {
                             Rectangle {
                                 width: 150px;
                                 height: 34px;
-                                border-radius: Theme.r(4px);
+                                border-radius: 4px;
                                 border-width: 1px;
                                 border-color: Settings.recording ? Theme.accent : Theme.border;
                                 background: Theme.field;
@@ -644,8 +645,8 @@ export component ShelfPage inherits VerticalLayout {
 // A tiny window drawn the way that Windows drew them.
 component StylePicture inherits Rectangle {
     in property <int> look;
-    border-radius: look == 0 ? 6px : look == 2 || look == 3 ? 4px : 0px;
-    border-width: look == 3 ? 2px : 1px;
+    border-radius: 6px;
+    border-width: 1px;
     border-color: look == 0 ? #D0D0D0 : look == 1 ? #0078D7 : look == 2 ? #35506E : look == 3 ? #0055E5 : #808080;
     background: look == 3 ? #ECE9D8 : look == 4 ? #C0C0C0 : look == 2 ? @linear-gradient(180deg, #FFFFFF 0%, #C3D8F1 100%) : #F9F9F9;
     clip: true;
@@ -656,21 +657,22 @@ component StylePicture inherits Rectangle {
         height: 12px;
         background: root.look == 3 ? @linear-gradient(180deg, #2A86F8 0%, #0058E6 100%) : root.look == 4 ? #000080 : transparent;
     }
-    Rectangle {
-        x: root.look == 0 ? parent.width - 30px : parent.width - 14px;
+    // XP and 95 keep a close button in their title bar.
+    if root.look >= 3: Rectangle {
+        x: parent.width - 14px;
         y: 4px;
         width: 8px;
         height: 8px;
-        border-radius: root.look == 0 ? 4px : 0px;
-        background: root.look == 2 || root.look == 3 ? #C9492C : root.look == 4 ? #C0C0C0 : root.look == 1 ? #E81123 : #8A8A8A;
+        border-radius: 2px;
+        background: root.look == 3 ? #C9492C : #FFFFFF55;
     }
-    Rectangle { x: 8px; y: 20px; width: 46px; height: 5px; border-radius: root.look == 0 ? 2.5px : 0px; background: #00000066; }
+    Rectangle { x: 8px; y: 20px; width: 46px; height: 5px; border-radius: 2.5px; background: #00000066; }
     Rectangle {
         x: 8px;
         y: 31px;
         width: parent.width - 16px;
         height: 10px;
-        border-radius: root.look == 0 ? 4px : 0px;
+        border-radius: 4px;
         background: root.look == 0 ? #5B3FC422 : root.look == 1 ? #0078D7 : root.look == 2 ? #CBE3F9 : root.look == 3 ? #316AC5 : #000080;
     }
 }
@@ -698,7 +700,7 @@ export component AppearancePage inherits VerticalLayout {
                     y: floor(i / 4) * 106px;
                     width: 124px;
                     height: 96px;
-                    border-radius: Theme.r(8px);
+                    border-radius: 8px;
                     background: Theme.card;
                     border-width: i == Settings.style-choice ? 2px : 1px;
                     border-color: i == Settings.style-choice ? Theme.accent : stta.has-hover ? Theme.secondary : Theme.border;
@@ -737,7 +739,7 @@ export component AppearancePage inherits VerticalLayout {
                     y: floor(i / 4) * 106px;
                     width: 124px;
                     height: 96px;
-                    border-radius: Theme.r(8px);
+                    border-radius: 8px;
                     background: Theme.card;
                     border-width: i == Settings.theme-choice ? 2px : 1px;
                     border-color: i == Settings.theme-choice ? Theme.accent : tcta.has-hover ? Theme.secondary : Theme.border;
@@ -746,14 +748,14 @@ export component AppearancePage inherits VerticalLayout {
                         y: 10px;
                         width: parent.width - 20px;
                         height: 52px;
-                        border-radius: Theme.r(5px);
+                        border-radius: 5px;
                         background: tc.swatch;
                         border-width: 1px;
                         border-color: #80808040;
-                        Rectangle { x: 8px; y: 9px; width: 34px; height: 6px; border-radius: Theme.r(3px); background: tc.line; opacity: 0.85; }
-                        Rectangle { x: 8px; y: 21px; width: 52px; height: 4px; border-radius: Theme.r(2px); background: tc.line; opacity: 0.45; }
-                        Rectangle { x: 8px; y: 31px; width: 28px; height: 4px; border-radius: Theme.r(2px); background: tc.line; opacity: 0.45; }
-                        Rectangle { x: parent.width - 28px; y: parent.height - 16px; width: 20px; height: 8px; border-radius: Theme.r(4px); background: tc.accent; }
+                        Rectangle { x: 8px; y: 9px; width: 34px; height: 6px; border-radius: 3px; background: tc.line; opacity: 0.85; }
+                        Rectangle { x: 8px; y: 21px; width: 52px; height: 4px; border-radius: 2px; background: tc.line; opacity: 0.45; }
+                        Rectangle { x: 8px; y: 31px; width: 28px; height: 4px; border-radius: 2px; background: tc.line; opacity: 0.45; }
+                        Rectangle { x: parent.width - 28px; y: parent.height - 16px; width: 20px; height: 8px; border-radius: 4px; background: tc.accent; }
                     }
                     Text {
                         x: 10px;
@@ -811,7 +813,7 @@ export component CreatePage inherits VerticalLayout {
                     y: floor(i / grid.columns) * 64px;
                     width: grid.cell - 8px;
                     height: 56px;
-                    border-radius: Theme.r(6px);
+                    border-radius: 6px;
                     background: t.added ? Theme.tint : tta.has-hover ? Theme.hover : Theme.card;
                     border-width: 1px;
                     border-color: t.added ? Theme.accent : Theme.border;
@@ -869,7 +871,7 @@ export component IconsPage inherits VerticalLayout {
                     spacing: 2px;
                     for a[i] in Settings.icon-rows: Rectangle {
                         height: 46px;
-                        border-radius: Theme.r(6px);
+                        border-radius: 6px;
                         background: i == Settings.icon-current ? Theme.tint : ata.has-hover ? Theme.hover : transparent;
                         border-width: i == Settings.icon-current ? 1px : 0px;
                         border-color: Theme.accent;
@@ -890,7 +892,7 @@ export component IconsPage inherits VerticalLayout {
         Rectangle {
             horizontal-stretch: 1;
             background: Theme.card;
-            border-radius: Theme.r(8px);
+            border-radius: 8px;
             border-width: 1px;
             border-color: Theme.border;
             if Settings.icon-current < 0: Text {
@@ -993,14 +995,14 @@ export component IconsPage inherits VerticalLayout {
                                 y: floor(i / found.columns) * 104px;
                                 width: found.cell - 6px;
                                 height: 98px;
-                                border-radius: Theme.r(8px);
+                                border-radius: 8px;
                                 background: lta.has-hover ? Theme.hover : transparent;
                                 Rectangle {
                                     x: (parent.width - 48px) / 2;
                                     y: 8px;
                                     width: 48px;
                                     height: 48px;
-                                    border-radius: Theme.r(8px);
+                                    border-radius: 8px;
                                     // Waiting for the picture to arrive.
                                     background: l.ready ? transparent : Theme.hover;
                                     Image { source: l.icon; width: parent.width; height: parent.height; image-fit: contain; }
@@ -1038,7 +1040,7 @@ export component PasswordsPage inherits VerticalLayout {
             Note { text: "Saved on this PC only, locked to your Windows account. Programs you run could still read them, so keep your bank and main email passwords in a full password manager."; }
             Rectangle {
                 background: Theme.card;
-                border-radius: Theme.r(6px);
+                border-radius: 6px;
                 border-width: 1px;
                 border-color: Theme.border;
                 height: 108px;

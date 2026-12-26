@@ -94,7 +94,7 @@ Press numpad / anywhere and a search box opens, separate from the wheel. It look
 
 ## Settings
 
-Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders under Where things are saved on the Features page. The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. A separate Windows style setting dresses the wheel, the pop-ups and this window as Windows 11, 8 and 10, 7, XP or 95. Every style but 11 also has its own set of colorful icons. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
+Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders under Where things are saved on the Features page. The settings window follows Windows light and dark mode, or you can pick one of twelve themes and an optional Liquid glass look. A separate Windows style setting dresses the wheel, the pop-ups and this window as Windows 11, 8 and 10, 7, XP or 95. The older styles keep the finish of Windows 11 and swap in that era's colors and icons. The icons are read from your own copy of Windows, so Nonet ships none of them, and where Windows no longer has an XP icon the Windows 7 one is used. Shortcuts are managed on the Numpad page of the settings window, or by editing `%APPDATA%\Nonet\config.toml`.
 
 <p align="center">
   <img src="assets/screens/settings-numpad.png" alt="The Numpad page of the settings window" width="640">
@@ -103,7 +103,7 @@ Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders unde
 
 ## Install
 
-[Download `Nonet-0.1.5-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+[Download `Nonet-0.1.6-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 

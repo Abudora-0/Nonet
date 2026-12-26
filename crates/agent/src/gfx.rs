@@ -83,7 +83,7 @@ impl Gfx {
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let mut family = pal.style.font().encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+            let mut family = "Segoe UI Variable Text".encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
             let mut coll = None;
             dw.GetSystemFontCollection(&mut coll, false)?;
             if let Some(c) = coll {
@@ -281,9 +281,7 @@ pub struct Canvas<'a> {
 impl<'a> Canvas<'a> {
     pub fn new(g: &'a Gfx, rt: ID2D1RenderTarget) -> Result<Canvas<'a>> {
         unsafe {
-            // Windows 95 had no smoothed text.
-            let smooth = if g.pal.style == Style::Classic { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE };
-            rt.SetTextAntialiasMode(smooth);
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = rt.CreateSolidColorBrush(&col(Rgba::solid(0)), None)?;
             Ok(Canvas { g, rt, brush })
         }
@@ -298,18 +296,8 @@ impl<'a> Canvas<'a> {
         unsafe { self.rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })) };
     }
 
-    /// The corner radius as this Windows look draws it. Circles stay circles.
-    fn corner(&self, (_, _, w, h): Rect, r: f32) -> f32 {
-        if r * 2.0 >= w && r * 2.0 >= h {
-            r
-        } else {
-            self.g.pal.style.radius(r)
-        }
-    }
-
     pub fn fill_rrect(&self, rect: Rect, r: f32, c: Rgba) {
         let (x, y, w, h) = rect;
-        let r = self.corner(rect, r);
         unsafe {
             self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rc(x, y, w, h), radiusX: r, radiusY: r }, self.set(c));
         }
@@ -318,7 +306,6 @@ impl<'a> Canvas<'a> {
     /// 1px style border drawn inside the rectangle.
     pub fn stroke_rrect(&self, rect: Rect, r: f32, c: Rgba, width: f32) {
         let (x, y, w, h) = rect;
-        let r = self.corner(rect, r);
         let o = width / 2.0;
         unsafe {
             self.rt.DrawRoundedRectangle(
@@ -353,13 +340,6 @@ impl<'a> Canvas<'a> {
     /// Soft drop shadow like CSS `box-shadow: 0 12px 32px rgba(0,0,0,.20)`, kept outside the shape.
     pub fn shadow(&self, shape: Shadow, dy: f32, blur: f32, alpha: f32) {
         const STEPS: i32 = 14;
-        if self.g.pal.style == Style::Classic {
-            return;
-        }
-        let shape = match shape {
-            Shadow::RRect(rect, r) => Shadow::RRect(rect, self.corner(rect, r)),
-            circle => circle,
-        };
         unsafe {
             let outer = match self.shape_geometry(&shape, 0.0, 0.0) {
                 Some(g) => g,
@@ -420,7 +400,6 @@ impl<'a> Canvas<'a> {
     /// Clips following drawing to a rounded rectangle. Pair with `pop_clip`.
     pub fn push_clip_rrect(&self, rect: Rect, r: f32) -> Option<ID2D1Layer> {
         let (x, y, w, h) = rect;
-        let r = self.corner(rect, r);
         unsafe {
             let g = self
                 .g
@@ -500,13 +479,8 @@ impl<'a> Canvas<'a> {
     /// Windows 11.
     pub fn art(&self, name: &str, (x, y, side, _): Rect) -> bool {
         let s = self.g.scale;
-        let mut px = (side * s).round() as u32;
-        if self.g.pal.style == Style::Classic {
-            // Pixel art only stays sharp at its own sizes.
-            px = (px + 4) / 16 * 16;
-        }
-        let Some(icon) = nonet_core::art::render(self.g.pal.style, name, px) else { return false };
-        let drawn = px as f32 / s;
+        let Some(icon) = nonet_core::art::render(self.g.pal.style, name, (side * s).round() as u32) else { return false };
+        let drawn = icon.w as f32 / s;
         // Centered and on whole pixels.
         let snap = |v: f32| ((v + (side - drawn) / 2.0) * s).round() / s;
         self.image(&icon, (snap(x), snap(y), drawn, drawn));
@@ -615,41 +589,23 @@ impl<'a> Canvas<'a> {
         let (x, y, w, h) = rect;
         let a = dim;
         match p.style {
-            Style::Eleven | Style::Ten => {
+            Style::Eleven | Style::Ten | Style::Classic => {
                 self.fill_rrect(rect, 4.0, with_alpha(p.solid, p.solid.1 * a));
                 self.stroke_rrect(rect, 4.0, with_alpha(p.border, p.border.1 * a), 1.0);
-                if p.style == Style::Eleven {
+                if p.style != Style::Ten {
                     self.line(x + 3.0, y + h - 1.0, x + w - 3.0, y + h - 1.0, with_alpha(edge, a), 2.0);
                 }
             }
             Style::Seven => {
-                self.fill_gradient(rect, 3.0, Rgba(0xFDFDFD, a), Rgba(0xD3DCE8, a));
-                self.stroke_rrect(rect, 3.0, with_alpha(edge, a), 1.0);
+                self.fill_gradient(rect, 4.0, Rgba(0xFDFDFD, a), Rgba(0xD3DCE8, a));
+                self.stroke_rrect(rect, 4.0, with_alpha(edge, a), 1.0);
             }
             Style::Xp => {
-                self.fill_gradient(rect, 3.0, Rgba(0xFFFFFF, a), Rgba(0xE3E0D0, a));
-                self.stroke_rrect(rect, 3.0, with_alpha(edge, a), 1.0);
-            }
-            Style::Classic => {
-                self.fill_rect(rect, Rgba::solid(0xC0C0C0));
-                self.bevel(rect, true);
+                self.fill_gradient(rect, 4.0, Rgba(0xFFFFFF, a), Rgba(0xE3E0D0, a));
+                self.stroke_rrect(rect, 4.0, with_alpha(edge, a), 1.0);
             }
         }
         self.text(label, (x, y - 1.0, w, h), size, 600, with_alpha(p.text, a), Align::Center);
-    }
-
-    /// The hard 3D edge of Windows 95: raised like a button, or sunken like a text box.
-    pub fn bevel(&self, (x, y, w, h): Rect, raised: bool) {
-        let (white, light, shade, black) = (Rgba::solid(0xFFFFFF), Rgba::solid(0xDFDFDF), Rgba::solid(0x808080), Rgba::solid(0x000000));
-        let rings = if raised { [(white, black), (light, shade)] } else { [(shade, white), (black, light)] };
-        for (i, (top_left, bottom_right)) in rings.into_iter().enumerate() {
-            let i = i as f32;
-            let (x, y, w, h) = (x + i, y + i, w - 2.0 * i, h - 2.0 * i);
-            self.fill_rect((x, y, w, 1.0), top_left);
-            self.fill_rect((x, y, 1.0, h), top_left);
-            self.fill_rect((x, y + h - 1.0, w, 1.0), bottom_right);
-            self.fill_rect((x + w - 1.0, y, 1.0, h), bottom_right);
-        }
     }
 
     /// The outline of a panel, drawn over its contents.
@@ -657,14 +613,13 @@ impl<'a> Canvas<'a> {
         let p = &self.g.pal;
         let (x, y, w, h) = rect;
         match p.style {
-            Style::Eleven => self.stroke_rrect(rect, r, p.border, 1.0),
+            Style::Eleven | Style::Classic => self.stroke_rrect(rect, r, p.border, 1.0),
             Style::Ten => self.stroke_rrect(rect, r, with_alpha(p.accent, 0.75), 1.0),
             Style::Seven => {
                 self.stroke_rrect(rect, r, Rgba(0x35506E, 0.75), 1.0);
                 self.stroke_rrect((x + 1.0, y + 1.0, w - 2.0, h - 2.0), r - 1.0, Rgba(0xFFFFFF, 0.85), 1.0);
             }
-            Style::Xp => self.stroke_rrect(rect, r, Rgba::solid(0x0055E5), 3.0),
-            Style::Classic => self.bevel(rect, true),
+            Style::Xp => self.stroke_rrect(rect, r, Rgba::solid(0x0055E5), 1.5),
         }
     }
 
@@ -674,26 +629,21 @@ impl<'a> Canvas<'a> {
         let (x, y, w, h) = rect;
         self.fill_rrect(rect, 4.0, p.solid);
         match p.style {
-            Style::Eleven => {
+            Style::Eleven | Style::Classic => {
                 self.stroke_rrect(rect, 4.0, p.border, 1.0);
                 self.fill_rrect((x + 4.0, y + h - 2.0, w - 8.0, 2.0), 1.0, p.accent);
             }
             Style::Ten => self.stroke_rrect(rect, 4.0, p.accent, 1.5),
-            Style::Seven => self.stroke_rrect(rect, 3.0, Rgba::solid(0x5A8BC8), 1.0),
-            Style::Xp => self.stroke_rrect(rect, 0.0, Rgba::solid(0x7F9DB9), 1.0),
-            Style::Classic => self.bevel(rect, false),
+            Style::Seven => self.stroke_rrect(rect, 4.0, Rgba::solid(0x5A8BC8), 1.0),
+            Style::Xp => self.stroke_rrect(rect, 4.0, Rgba::solid(0x7F9DB9), 1.0),
         }
     }
 
-    /// The strip with the hint at the bottom of a panel. Windows 95 sinks it like a status bar.
+    /// The strip with the hint at the bottom of a panel.
     pub fn footer(&self, (x, y, w, h): Rect) {
         let p = &self.g.pal;
         self.fill_rect((x, y, w, h), p.footer);
-        if p.style == Style::Classic {
-            self.bevel((x + 6.0, y + 6.0, w - 12.0, h - 12.0), false);
-        } else {
-            self.fill_rect((x, y, w, 1.0), p.border);
-        }
+        self.fill_rect((x, y, w, 1.0), p.border);
     }
 
     /// The highlight behind the chosen row. `mark` is where Windows 11 puts its accent bar.
@@ -730,25 +680,21 @@ impl<'a> Canvas<'a> {
             return;
         }
         let (x, y, w, _) = panel;
-        let bar = (x + 3.0, y + 3.0, w - 6.0, height);
-        self.fill_gradient(bar, 0.0, p.title, p.title_end);
+        // The panel clips this to its own rounded corners.
+        self.fill_gradient((x, y, w, height), 0.0, p.title, p.title_end);
         let white = Rgba::solid(0xFFFFFF);
         let close = close_box(p.style, panel);
-        self.text(title, (bar.0 + 8.0, bar.1, w - 210.0, height), 13.0, 700, white, Align::Left);
-        self.text(meta, (close.0 - 168.0, bar.1, 160.0, height), 12.0, 400, white, Align::Right);
+        self.text(title, (x + 16.0, y, w - 220.0, height), 14.0, 600, white, Align::Left);
+        self.text(meta, (close.0 - 170.0, y, 160.0, height), 12.0, 400, white, Align::Right);
         let (cx, cy, cw, ch) = close;
-        let ink = if p.style == Style::Xp {
-            self.fill_gradient(close, 3.0, Rgba::solid(0xE8795C), Rgba::solid(0xC03A1C));
-            self.stroke_rrect(close, 3.0, white, 1.0);
-            white
+        if p.style == Style::Xp {
+            self.fill_gradient(close, 4.0, Rgba::solid(0xE8795C), Rgba::solid(0xC03A1C));
         } else {
-            self.fill_rect(close, Rgba::solid(0xC0C0C0));
-            self.bevel(close, true);
-            Rgba::solid(0x000000)
-        };
+            self.fill_rrect(close, 4.0, Rgba(0xFFFFFF, 0.16));
+        }
         let (mx, my) = (cx + cw / 2.0, cy + ch / 2.0);
-        self.line(mx - 4.0, my - 4.0, mx + 4.0, my + 4.0, ink, 2.0);
-        self.line(mx + 4.0, my - 4.0, mx - 4.0, my + 4.0, ink, 2.0);
+        self.line(mx - 4.0, my - 4.0, mx + 4.0, my + 4.0, white, 1.5);
+        self.line(mx + 4.0, my - 4.0, mx - 4.0, my + 4.0, white, 1.5);
     }
 
     /// Fills a panel or the wheel. With glass on it shows the blurred screen behind it under a
@@ -791,7 +737,6 @@ impl<'a> Canvas<'a> {
     /// A rounded rectangle that changes color from `top` to `bottom`.
     pub fn fill_gradient(&self, rect: Rect, r: f32, top: Rgba, bottom: Rgba) {
         let (x, y, w, h) = rect;
-        let r = self.corner(rect, r);
         unsafe {
             let stops = [
                 D2D1_GRADIENT_STOP { position: 0.0, color: col(top) },
@@ -890,8 +835,7 @@ impl<'a> Canvas<'a> {
 
 /// Where the close button of an XP or 95 title bar sits, in the same units as the panel.
 pub fn close_box(style: Style, (x, y, w, _): Rect) -> Rect {
-    let (cw, ch) = if style == Style::Xp { (21.0, 21.0) } else { (18.0, 16.0) };
-    (x + w - 3.0 - 5.0 - cw, y + 3.0 + (style.title_bar() - ch) / 2.0, cw, ch)
+    (x + w - 8.0 - 22.0, y + (style.title_bar() - 22.0) / 2.0, 22.0, 22.0)
 }
 
 pub enum Shadow {

@@ -121,7 +121,7 @@ mod tests {
     fn every_feature_has_colorful_art() {
         for f in nonet_core::theme::FEATURES {
             let name = art_name(for_feature(f.id)).unwrap_or_else(|| panic!("{}", f.id));
-            assert!(nonet_core::art::NAMES.contains(&name), "{name}");
+            assert!(nonet_core::art::names().any(|n| n == name), "{name}");
         }
     }
 }
