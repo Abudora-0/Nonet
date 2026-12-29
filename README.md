@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-5B3FC4">
+  <img alt="License: PolyForm Noncommercial" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5B3FC4">
   <img alt="Platform: Windows 11 and 10" src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4">
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-5B3FC4">
   <img alt="Installed size under 10 MB" src="https://img.shields.io/badge/installed-under%2010%20MB-5B3FC4">
@@ -170,4 +170,4 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The settings window uses [Slint](https://slint.dev) under its royalty-free license.
+[PolyForm Noncommercial License 1.0.0](LICENSE). You can use, change and share it for free for noncommercial purposes. Selling it or using it commercially is not allowed. The settings window uses [Slint](https://slint.dev) under its royalty-free license.

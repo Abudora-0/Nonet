@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-5B3FC4" alt="">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5B3FC4" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4" alt="">
 </p>
 
@@ -55,4 +55,4 @@ Nonet चीज़ें खोलने के तीन तेज़ तरी
 
 - यह छोटा अनुवाद है। पूरी जानकारी और सोर्स से बनाने का तरीका [अंग्रेज़ी README](../../README.md) में है।
 - बग रिपोर्ट और सुझावों का स्वागत है: [CONTRIBUTING](../../CONTRIBUTING.md)
-- लाइसेंस: [MIT](../../LICENSE)
+- लाइसेंस: [PolyForm Noncommercial 1.0.0](../../LICENSE) (केवल गैर-व्यावसायिक उपयोग)

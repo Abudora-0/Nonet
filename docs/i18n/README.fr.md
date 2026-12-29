@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-5B3FC4" alt="">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5B3FC4" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4" alt="">
 </p>
 
@@ -55,4 +55,4 @@ Nonet donne trois façons rapides d'ouvrir ce qu'il vous faut et reste léger, m
 
 - Ceci est une version courte. Le [README en anglais](../../README.md) contient tous les détails et la compilation.
 - Les signalements de bugs et les idées sont bienvenus : [CONTRIBUTING](../../CONTRIBUTING.md)
-- Licence : [MIT](../../LICENSE)
+- Licence : [PolyForm Noncommercial 1.0.0](../../LICENSE) (usage non commercial uniquement)

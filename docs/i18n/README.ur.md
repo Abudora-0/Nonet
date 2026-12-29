@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-5B3FC4" alt="">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5B3FC4" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4" alt="">
 </p>
 
@@ -57,6 +57,6 @@
 
 - یہ مختصر ترجمہ ہے۔ مکمل تفصیل اور سورس سے بنانے کا طریقہ [انگریزی README](../../README.md) میں ہے۔
 - غلطی کی اطلاع اور تجاویز کا خیر مقدم ہے: [CONTRIBUTING](../../CONTRIBUTING.md)
-- لائسنس: [MIT](../../LICENSE)
+- لائسنس: [PolyForm Noncommercial 1.0.0](../../LICENSE) (صرف غیر تجارتی استعمال)
 
 </div>

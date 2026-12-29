@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-5B3FC4" alt="">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-5B3FC4" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%2010-5B3FC4" alt="">
 </p>
 
@@ -55,4 +55,4 @@ Nonet ofrece tres formas rápidas de abrir cosas y es ligero incluso en un port�
 
 - Esta es una versión corta. El [README en inglés](../../README.md) tiene todos los detalles y cómo compilarlo.
 - Los avisos de errores y las ideas son bienvenidos: [CONTRIBUTING](../../CONTRIBUTING.md)
-- Licencia: [MIT](../../LICENSE)
+- Licencia: [PolyForm Noncommercial 1.0.0](../../LICENSE) (solo uso no comercial)
