@@ -7,9 +7,9 @@
 <p align="center">Une roue radiale et des codes au pavé numérique pour Windows.</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">Site web</a> |
-  <a href="https://nonet-psi.vercel.app/download">Télécharger</a> |
-  <a href="https://nonet-psi.vercel.app/docs">Guide</a>
+  <a href="https://nonet-wheel.vercel.app">Site web</a> |
+  <a href="https://nonet-wheel.vercel.app/download">Télécharger</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">Guide</a>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ Nonet donne trois façons rapides d'ouvrir ce qu'il vous faut et reste léger, m
 
 ## Installation
 
-[Téléchargez l'installateur et ouvrez-le](https://nonet-psi.vercel.app/download). Le fichier n'est pas signé, donc Windows SmartScreen peut vous avertir la première fois. Choisissez **Informations complémentaires**, puis **Exécuter quand même**.
+[Téléchargez l'installateur et ouvrez-le](https://nonet-wheel.vercel.app/download). Le fichier n'est pas signé, donc Windows SmartScreen peut vous avertir la première fois. Choisissez **Informations complémentaires**, puis **Exécuter quand même**.
 
 ## En savoir plus
 

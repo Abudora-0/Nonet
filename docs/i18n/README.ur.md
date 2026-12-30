@@ -9,9 +9,9 @@
 <p align="center">Windows کے لیے گول پہیہ اور نمبر پیڈ کوڈ۔</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">ویب سائٹ</a> |
-  <a href="https://nonet-psi.vercel.app/download">ڈاؤن لوڈ</a> |
-  <a href="https://nonet-psi.vercel.app/docs">رہنما</a>
+  <a href="https://nonet-wheel.vercel.app">ویب سائٹ</a> |
+  <a href="https://nonet-wheel.vercel.app/download">ڈاؤن لوڈ</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">رہنما</a>
 </p>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 ## انسٹال کرنا
 
-‏[انسٹالر ڈاؤن لوڈ کریں اور چلائیں](https://nonet-psi.vercel.app/download)۔ فائل پر ڈیجیٹل دستخط نہیں ہیں، اس لیے پہلی بار Windows SmartScreen خبردار کر سکتا ہے۔ **More info** اور پھر **Run anyway** چنیں۔
+‏[انسٹالر ڈاؤن لوڈ کریں اور چلائیں](https://nonet-wheel.vercel.app/download)۔ فائل پر ڈیجیٹل دستخط نہیں ہیں، اس لیے پہلی بار Windows SmartScreen خبردار کر سکتا ہے۔ **More info** اور پھر **Run anyway** چنیں۔
 
 ## مزید
 

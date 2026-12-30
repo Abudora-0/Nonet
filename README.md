@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">Website</a> ·
-  <a href="https://nonet-psi.vercel.app/download">Download</a> ·
-  <a href="https://nonet-psi.vercel.app/docs">Docs</a> ·
+  <a href="https://nonet-wheel.vercel.app">Website</a> ·
+  <a href="https://nonet-wheel.vercel.app/download">Download</a> ·
+  <a href="https://nonet-wheel.vercel.app/docs">Docs</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#measured">Numbers</a>
 </p>
@@ -40,7 +40,7 @@ Nonet is a small Windows utility with three ways to open things. Hold the middle
 
 It is meant to feel like part of Windows and to run well on a budget laptop. The agent that does the work uses about 6 MB of memory while idle and no measurable CPU.
 
-The [website](https://nonet-psi.vercel.app) has a working demo of the wheel and the numpad.
+The [website](https://nonet-wheel.vercel.app) has a working demo of the wheel and the numpad.
 
 <p align="center">
   <img src="assets/screens/wheel-light.png" alt="The Nonet wheel in light mode" width="320">
@@ -103,7 +103,7 @@ Notes and voice memos go to `%APPDATA%\Nonet` unless you pick other folders unde
 
 ## Install
 
-[Download `Nonet-0.1.6-setup.exe`](https://nonet-psi.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
+[Download `Nonet-0.1.6-setup.exe`](https://nonet-wheel.vercel.app/download) and run it. The installer is not code signed yet, so Windows SmartScreen may ask you to choose More info, then Run anyway.
 
 To build it yourself you need Rust (stable, MSVC toolchain) on Windows:
 

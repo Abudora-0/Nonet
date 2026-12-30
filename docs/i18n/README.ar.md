@@ -9,9 +9,9 @@
 <p align="center">عجلة دائرية ورموز للوحة الأرقام على Windows.</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">الموقع</a> |
-  <a href="https://nonet-psi.vercel.app/download">تنزيل</a> |
-  <a href="https://nonet-psi.vercel.app/docs">الدليل</a>
+  <a href="https://nonet-wheel.vercel.app">الموقع</a> |
+  <a href="https://nonet-wheel.vercel.app/download">تنزيل</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">الدليل</a>
 </p>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 ## التثبيت
 
-‏[نزّل ملف التثبيت وشغّله](https://nonet-psi.vercel.app/download). الملف غير موقّع رقميًا، لذلك قد يحذّرك Windows SmartScreen في المرة الأولى. اختر **مزيد من المعلومات** ثم **التشغيل على أي حال**.
+‏[نزّل ملف التثبيت وشغّله](https://nonet-wheel.vercel.app/download). الملف غير موقّع رقميًا، لذلك قد يحذّرك Windows SmartScreen في المرة الأولى. اختر **مزيد من المعلومات** ثم **التشغيل على أي حال**.
 
 ## المزيد
 

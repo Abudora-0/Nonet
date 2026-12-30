@@ -7,9 +7,9 @@
 <p align="center">Una rueda radial y códigos de teclado numérico para Windows.</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">Sitio web</a> |
-  <a href="https://nonet-psi.vercel.app/download">Descargar</a> |
-  <a href="https://nonet-psi.vercel.app/docs">Guía</a>
+  <a href="https://nonet-wheel.vercel.app">Sitio web</a> |
+  <a href="https://nonet-wheel.vercel.app/download">Descargar</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">Guía</a>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ Nonet ofrece tres formas rápidas de abrir cosas y es ligero incluso en un port�
 
 ## Instalación
 
-[Descarga el instalador y ábrelo](https://nonet-psi.vercel.app/download). El archivo no está firmado, así que Windows SmartScreen puede avisarte la primera vez. Elige **Más información** y luego **Ejecutar de todas formas**.
+[Descarga el instalador y ábrelo](https://nonet-wheel.vercel.app/download). El archivo no está firmado, así que Windows SmartScreen puede avisarte la primera vez. Elige **Más información** y luego **Ejecutar de todas formas**.
 
 ## Más
 

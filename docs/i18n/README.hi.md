@@ -7,9 +7,9 @@
 <p align="center">Windows के लिए गोल व्हील और नंबर पैड कोड।</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">वेबसाइट</a> |
-  <a href="https://nonet-psi.vercel.app/download">डाउनलोड</a> |
-  <a href="https://nonet-psi.vercel.app/docs">गाइड</a>
+  <a href="https://nonet-wheel.vercel.app">वेबसाइट</a> |
+  <a href="https://nonet-wheel.vercel.app/download">डाउनलोड</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">गाइड</a>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ Nonet चीज़ें खोलने के तीन तेज़ तरी
 
 ## इंस्टॉल करना
 
-[इंस्टॉलर डाउनलोड करें और चलाएँ](https://nonet-psi.vercel.app/download)। फ़ाइल पर डिजिटल हस्ताक्षर नहीं हैं, इसलिए पहली बार Windows SmartScreen चेतावनी दे सकता है। **More info** और फिर **Run anyway** चुनें।
+[इंस्टॉलर डाउनलोड करें और चलाएँ](https://nonet-wheel.vercel.app/download)। फ़ाइल पर डिजिटल हस्ताक्षर नहीं हैं, इसलिए पहली बार Windows SmartScreen चेतावनी दे सकता है। **More info** और फिर **Run anyway** चुनें।
 
 ## और जानकारी
 

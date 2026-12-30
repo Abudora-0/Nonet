@@ -7,9 +7,9 @@
 <p align="center">Windows 上的圆盘菜单和小键盘快捷代码。</p>
 
 <p align="center">
-  <a href="https://nonet-psi.vercel.app">网站</a> |
-  <a href="https://nonet-psi.vercel.app/download">下载</a> |
-  <a href="https://nonet-psi.vercel.app/docs">使用指南</a>
+  <a href="https://nonet-wheel.vercel.app">网站</a> |
+  <a href="https://nonet-wheel.vercel.app/download">下载</a> |
+  <a href="https://nonet-wheel.vercel.app/docs">使用指南</a>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ Nonet 提供三种快速打开内容的方式，在普通笔记本上也很轻�
 
 ## 安装
 
-[下载安装程序并运行](https://nonet-psi.vercel.app/download)。安装程序没有代码签名，首次运行时 Windows SmartScreen 可能会提示。请选择**更多信息**，再选择**仍要运行**。
+[下载安装程序并运行](https://nonet-wheel.vercel.app/download)。安装程序没有代码签名，首次运行时 Windows SmartScreen 可能会提示。请选择**更多信息**，再选择**仍要运行**。
 
 ## 更多
 
